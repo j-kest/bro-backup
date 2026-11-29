@@ -1,6 +1,6 @@
-# version : 1.6.1
+# version : 1.7.0
 # created by : JK and CF
-# last edited : 28/11/2026
+# last edited : 29/11/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -1124,6 +1124,7 @@ def settings_page():
                 s["ransomware_watch"] = f.get("ransomware_watch") == "1"
                 end = int(f.get("backup_end_hour", -1))
                 s["backup_end_hour"] = end if 0 <= end <= 23 and end != s["backup_hour"] else -1
+                s["backups_one_by_one"] = f.get("backups_one_by_one") == "1"
                 s["smtp_host"] = f.get("smtp_host", "").strip()
                 s["smtp_port"] = min(65535, max(1, int(f.get("smtp_port") or 587)))
                 s["smtp_security"] = f.get("smtp_security") if f.get("smtp_security") in SMTP_SECURITY else "starttls"

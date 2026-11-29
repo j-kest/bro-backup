@@ -100,6 +100,9 @@
           <select name="night_end">{% for h in range(24) %}<option value="{{ h }}" {{ 'selected' if h == s.night_end }}>{{ "%02d"|format(h) }}:00</option>{% endfor %}</select>
         </span></label>
     </div>
+    <label class="check"><input type="checkbox" name="backups_one_by_one" value="1" {{ 'checked' if s.backups_one_by_one }}>
+      With more than one bro: back up to one bro at a time <span class="muted">(recommended: less load on your disks, and each
+      backup gets the whole upload. The bro that waited longest for a good backup goes first. Off: all start at the same time.)</span></label>
   </section>
   <section>
     <h2>Notifications</h2>

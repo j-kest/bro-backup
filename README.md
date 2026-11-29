@@ -5,7 +5,7 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange.
 
-> **v1.6.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
+> **v1.7.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
 
 ## How it works
 
@@ -275,6 +275,10 @@ Your bros only see whether your disk is fine, filling up or almost full, never h
 
 By default a backup runs until it is done. With **Settings → Stop at** you set a window, for example 01:00 to 07:00: scheduled backups only start inside it, and a backup still running when the window closes is stopped cleanly. The next night continues from where restic last saved its progress. restic saves it at least every 10 minutes, so each stop sends at most about 10 minutes of upload again. In the lab, a backup stopped after 13 minutes had to send only 532 of 1200 MB again the next time. **Now** on the overview ignores the window.
 
+## More than one bro
+
+With more than one bro, the scheduled backups run **one after the other** by default: every backup reads the changed files from the same disks and sends them over the same internet line, so side by side they only slow each other down. The bro that waited longest for a good backup goes first, and the others show "Waiting" on the overview. With a backup window, a bro whose turn comes after the window closed goes first the next night. **Settings, With more than one bro** switches back to all at the same time. **Now** on the overview always starts right away.
+
 ## Upload speed by time of day
 
 **Settings → Limit upload** applies all day. Fill in **At night** too, for example 0 (no limit) between 22:00 and 07:00, and BRO Backup switches between the two. A backup that runs past the switch is stopped and resumed with the new limit right away. That costs at most about 10 minutes of upload, because restic saves its progress at least every 10 minutes.
@@ -403,6 +407,7 @@ Only someone with admin access to the NAS itself can do this.
 | At night | same as the day | Another limit between the night hours (22:00 to 07:00 by default) |
 | Databases | none | SQLite databases to dump before every backup |
 | Stop at (backup window) | no window | Scheduled backups only run between the backup hour and this hour |
+| With more than one bro: one at a time | on | Scheduled backups to several bros run one after the other, longest waiting first |
 | ntfy URL and token | empty | Push notifications when a backup fails or falls behind |
 | Email (SMTP) | empty | The same notifications by email. STARTTLS, SSL/TLS or none |
 | Email via Microsoft 365 | off | The same notifications through the Microsoft Graph API, see "Email through Microsoft 365" |

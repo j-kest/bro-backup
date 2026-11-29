@@ -1,6 +1,6 @@
-# version : 1.3.0
+# version : 1.7.0
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 29/11/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -15,11 +15,14 @@ from . import alarm, backup, kept, nas, stats, pairing, peers, probro, procs, re
 from .core import (
     CODE_DAYS,
     PAUSED_MODES,
+    activity,
     backups_paused,
     RECEIVE_DIR,
     SLOW_LOOP_SECONDS,
     dest_ports,
+    get_dest,
     iso,
+    job_locks,
     load_state,
     local_time,
     log,
@@ -33,6 +36,70 @@ from .core import (
     setup_done,
     update_dest,
 )
+
+
+# ---------------------------------------------------------------- one bro after the other
+_queue = []            # dest ids waiting for their scheduled backup, first one next
+_queue_lock = threading.Lock()
+_runner = []           # holds a marker while the queue is being worked through
+WAITING = "Waiting: the backup to another bro goes first"
+
+
+def start_scheduled(dest_ids, st):
+    """Start the scheduled backups that are due. One after the other by default: every backup reads the changed
+    files from the same disks, and they share one upload. The bro that waited longest for a good backup goes
+    first. With "at the same time" each starts right away, as before 1.7.0."""
+    if not dest_ids:
+        return
+    if not st["settings"].get("backups_one_by_one", True):
+        for i in dest_ids:
+            threading.Thread(target=backup.run_backup, args=(i, True), daemon=True).start()
+        return
+    order = {d["id"]: (d.get("last_ok") or "", d.get("created") or "") for d in st["destinations"]}
+    with _queue_lock:
+        new = [i for i in dest_ids if i not in _queue and not _running(i)]
+        _queue.extend(sorted(new, key=lambda i: order.get(i, ("", ""))))
+        for i in new:
+            if _runner or i != _queue[0]:  # the first one starts right away
+                activity.setdefault(i, WAITING)
+        start = _queue and not _runner
+        if start:
+            _runner[:] = [True]
+    if start:
+        threading.Thread(target=_work_queue, daemon=True).start()
+
+
+def _running(dest_id):
+    lock = job_locks.get(dest_id)
+    return bool(lock and lock.locked())
+
+
+def _work_queue():
+    try:
+        while True:
+            with _queue_lock:
+                if not _queue:
+                    return
+                dest_id = _queue.pop(0)
+            if activity.get(dest_id) == WAITING:
+                activity.pop(dest_id, None)
+            if not backup.in_window(settings()):  # the window closed while it waited: next night
+                with _queue_lock:
+                    for i in _queue:
+                        if activity.get(i) == WAITING:
+                            activity.pop(i, None)
+                    _queue.clear()
+                return
+            d = get_dest(dest_id)
+            if not d or not backup_due(d, int(settings()["backup_hour"])):
+                continue  # done meanwhile ("Back up now"), removed or paused
+            try:
+                backup.run_backup(dest_id, True)
+            except Exception as e:  # one bro's failure must not stop the others
+                log.exception("Scheduled backup to %s: %s", dest_id, e)
+    finally:
+        with _queue_lock:
+            _runner.clear()
 
 
 # ---------------------------------------------------------------- scheduler
@@ -110,9 +177,9 @@ def scheduler():
                     with mutate() as st2:
                         st2.pop("pause", None)
                     log.info("Backups resumed: the pause has ended")
+                start_scheduled([d["id"] for d in st["destinations"]
+                                 if dest_ports.get(d["id"]) and backup_due(d, int(s["backup_hour"]))], st)
                 for d in st["destinations"]:
-                    if dest_ports.get(d["id"]) and backup_due(d, int(s["backup_hour"])):
-                        threading.Thread(target=backup.run_backup, args=(d["id"], True), daemon=True).start()
                     if d.get("mode") in PAUSED_MODES:
                         continue
                     ref = parse(d.get("last_ok")) or parse(d.get("created"))

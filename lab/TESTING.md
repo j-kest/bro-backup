@@ -233,6 +233,9 @@ diagnostics bundle (Logs page) of both bros and send it along.
   "Nextcloud in ..." with "Not to ...: the installation (config and apps), the database". Tick the folder that
   holds all three: OK, and a row "one moment" (OK with one recursive snapshot task). Settings, Leave out:
   "Skip Nextcloud previews" is on; after a backup, Restore does not show `appdata_*/preview`.
+- [ ] **65. One bro at a time.** With two bros, set the backup hour to the next hour and wait: one bro shows
+  "Backing up", the other "Waiting: the backup to another bro goes first", and starts when the first is done.
+  Switch it off in Settings: both start together.
 
 ### Help
 
