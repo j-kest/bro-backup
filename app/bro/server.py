@@ -12,7 +12,7 @@ import secrets
 import threading
 from logging.handlers import RotatingFileHandler
 
-from . import backup, pair_api, receiving, scheduler, web
+from . import backup, pair_api, receiving, scheduler, updates, web
 from .core import (
     CONFIG_DIR,
     DATA_DIR,
