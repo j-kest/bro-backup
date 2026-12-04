@@ -461,6 +461,7 @@ def index():
                            seeds=nas.scan_seeds(), seed_root=root, seed_external=external,
                            seed_free=nas.free_space(root), has_rc=bool(st["recovery"].get("key")),
                            leftovers=peers.leftover_data(), update=updates.available(),
+                           update_requested=updates.requested(), updater=updates.updater(),
                            space=space.measure(), alarm=alarm.active(), safety=safety.compute(st),
                            receivers_total=sum(r["usage"] or 0 for r in receivers), ub=urbackup.status(st),
                            pause=backups_paused(st))
@@ -495,6 +496,19 @@ def urbackup_scan():
     flash(f"UrBackup: {len(found)} storage folder(s) found." if found else
           "No UrBackup storage found under /nas (looked 3 levels deep).", "ok" if found else "err")
     return redirect(url_for("settings_page"))
+
+
+@app.post("/update/install")
+def update_install():
+    """Ask the NAS to install the newest version (see updates.py: the app only asks, the NAS does it)."""
+    try:
+        updates.request()
+    except (ValueError, OSError) as e:
+        flash(str(e), "err")
+        return redirect(url_for("index"))
+    flash("Asked. Within 15 minutes the NAS fetches the new version and restarts BRO Backup, as soon as no "
+          "backup runs. This page is away for about a minute then.", "ok")
+    return redirect(url_for("index"))
 
 
 @app.post("/update/dismiss")
@@ -1163,6 +1177,7 @@ def settings_page():
                     s["page_width"] = f["page_width"]
                 s["alert_receivers"] = f.get("alert_receivers") == "1"
                 s["update_check"] = f.get("update_check") == "1"
+                s["auto_update"] = f.get("auto_update") == "1"
                 if "lan_addrs" in f:
                     good, bad = lan.parse_addrs(f.get("lan_addrs"))
                     if bad:
@@ -1190,7 +1205,7 @@ def settings_page():
             flash(f"Not saved: {e}", "err")
         return redirect(url_for("settings_page"))
     st = load_state()
-    return render_template("settings.html", s=st["settings"], folders=nas.list_folders(), ub=urbackup.status(st),
+    return render_template("settings.html", updater=updates.updater(), updaters=updates.UPDATERS, s=st["settings"], folders=nas.list_folders(), ub=urbackup.status(st),
                            lan_addrs=lan.configured(st["settings"]),
                            kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
                            excluded=nas.find_self_in_nas(), presets=RETENTION_PRESETS, plan=backup.backup_plan(),

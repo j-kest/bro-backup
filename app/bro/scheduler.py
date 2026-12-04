@@ -1,6 +1,6 @@
-# version : 1.7.0
+# version : 1.8.0
 # created by : JK and CF
-# last edited : 29/11/2026
+# last edited : 04/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -158,7 +158,7 @@ def readonly_check():
 
 def slow_tasks():
     for fn in (pairing.retry_pending, peers.keep_in_touch, backup.check_seed_imports, recovery.push_escrow,
-               refresh_receive_stats, updates.check):
+               refresh_receive_stats, updates.check, updates.auto):
         try:
             fn()
         except Exception as e:
@@ -169,6 +169,7 @@ def scheduler():
     last_usage = last_slow = 0.0
     while True:
         try:
+            updates.mark_busy()
             if setup_done():
                 procs.supervise_once()
                 st = load_state()

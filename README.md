@@ -5,7 +5,7 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange. Because everyone deserves to have an offsite backup.
 
-> **v1.7.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
+> **v1.8.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
 
 ## How it works
 
@@ -475,7 +475,27 @@ Suggestions for running it as a service:
 
 ## Updating
 
-Once a day BRO Backup asks GitHub for the latest release. When there is a newer version, the overview shows it, with a link to what changed, and you get one notification. Only a plain request to the GitHub API goes out: nothing about your NAS, your bros or your backups. Turn it off under **Settings → Updates**. Updating itself is always up to you.
+Once a day BRO Backup asks GitHub for the latest release. When there is a newer version, the overview shows it, with a link to what changed, and you get one notification. Only a plain request to the GitHub API goes out: nothing about your NAS, your bros or your backups. Turn it off under **Settings → Updates**.
+
+### Install update from the overview
+
+BRO Backup cannot update itself: that would need the TrueNAS API or the Docker socket, and with either one whoever gets into the app could take over the whole NAS. So the app only **asks**, and the NAS does it:
+
+1. Click **Install update** on the overview, or tick **Settings → Updates → Install new versions automatically**.
+2. The app writes the file `update-requested` in its data folder. That is all it can do.
+3. A job on the NAS looks for that file every 15 minutes, as root. When it is there, it fetches the newest image and restarts the app: the same as `--update` below. The job takes nothing from the app: no command, no version, no path.
+4. While a backup, restore or check runs, the app keeps the file `update-busy` fresh, and the job waits (a `update-busy` older than 12 hours is ignored).
+
+After the restart you get a notification "BRO Backup is updated to ...". When nothing picks up the request within 45 minutes, the overview says so.
+
+- **TrueNAS**: the installer asks "Let the app ask this NAS to install a new version?" and then adds the cron job **BRO Backup: install requested updates** (System → Advanced Settings → Cron Jobs) and tells the app it is there. An installation made before 1.8.0 gets it by running the full installer once (not `--update`).
+- **Synology**: add `BRO_UPDATER: "synology-task"` under `environment` in the compose file, and in **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, user `root`, every 15 minutes:
+  ```sh
+  F=/volume1/docker/bro-backup/update-requested; B=/volume1/docker/bro-backup/update-busy; if [ -f "$F" ] && [ -z "$(find "$B" -mmin -720 2>/dev/null)" ]; then rm -f "$F"; cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d; fi
+  ```
+  Change the two folders if your data or project is elsewhere. (Not tried on a real Synology.)
+
+### By hand
 
 The image tag in the compose file is the major version (`1`), so every 1.x release (1.1.1, 1.2, ...) arrives under the same tag and you never edit the compose file for it. A 2.0 would need a new tag on purpose, because it may change how things work. Fetching the new image is still a step:
 
@@ -485,7 +505,7 @@ The image tag in the compose file is the major version (`1`), so every 1.x relea
   ```
   It fetches the newest image and restarts the app, without questions, and says which version you went from and to. TrueNAS's own "Update available" for custom apps is not reliable, and a plain `docker pull` does not restart the app on the new image.
 - **Any Docker host**: `docker compose pull && docker compose up -d` in the folder of the compose file.
-- **Synology**: in Container Manager, download the image again under **Image**, then restart the project. Or let the NAS do it: **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, user `root`, weekly, with `cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d` (change the folder if your project is elsewhere). Compose only restarts the app when the image really changed. (Not tried on a real Synology.)
+- **Synology**: in Container Manager, download the image again under **Image**, then restart the project, or `cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d` over SSH. Compose only restarts the app when the image really changed. (Not tried on a real Synology.)
 
 Coming from an older tag (`0.10`, `1.0` or `1.1`), change it to `1` once. Bros on different versions keep working together: 0.10.2 backs up to and from bros on 0.9.0, and pairs made on 0.9.0 get the new features once both sides have updated (see Tested). Update to 0.10.2 rather than 0.10.0 or 0.10.1: only 0.10.2 links pairs made on 0.9.
 

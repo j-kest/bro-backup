@@ -236,6 +236,11 @@ diagnostics bundle (Logs page) of both bros and send it along.
 - [ ] **65. One bro at a time.** With two bros, set the backup hour to the next hour and wait: one bro shows
   "Backing up", the other "Waiting: the backup to another bro goes first", and starts when the first is done.
   Switch it off in Settings: both start together.
+- [ ] **66. Install update.** On TrueNAS run the full installer once and answer yes to "Let the app ask this NAS
+  to install a new version": System, Advanced Settings, Cron Jobs shows "BRO Backup: install requested updates".
+  With a newer release out, the overview shows "Install update": click it, and within 15 minutes the app restarts
+  on the new version and a notification "BRO Backup is updated to ..." arrives. Start a backup first: the update
+  waits until it is done.
 
 ### Help
 

@@ -43,10 +43,26 @@
 {% elif space and space.overcommitted %}
   <div class="banner warn">You gave bros more space than is free: they may still store {{ space.promised|bytes }}, but only {{ space.free|bytes }} is free.</div>
 {% endif %}
-{% if update %}
+{% if update_requested %}
+  {% if update_requested.late == 'not_picked_up' %}
+  <div class="banner err">You asked for BRO Backup {{ update_requested.version }} {{ update_requested.at|ltime }}, but nothing on this NAS
+    picked it up. Is {{ {'truenas-cron': 'the cron job "BRO Backup: install requested updates" (System, Advanced Settings, Cron Jobs)', 'synology-task': 'the scheduled task in DSM (Control Panel, Task Scheduler)'}.get(updater, 'the job that installs updates') }} still there and switched on? <a href="{{ source_url }}#updating" rel="noopener noreferrer" target="_blank">How to update</a></div>
+  {% elif update_requested.late == 'failed' %}
+  <div class="banner err">The NAS fetched BRO Backup {{ update_requested.version }} {{ update_requested.at|ltime }}, but this version still runs.
+    Look at the app's events in TrueNAS (Apps, bro-backup), or <a href="{{ source_url }}#updating" rel="noopener noreferrer" target="_blank">update by hand</a>.</div>
+  {% else %}
+  <div class="banner">Update to {{ update_requested.version }} asked {{ update_requested.at|ltime }}{{ ' (automatically)' if update_requested.by == 'automatic' }}:
+    the NAS installs it within 15 minutes, as soon as no backup runs. This page is away for about a minute then.</div>
+  {% endif %}
+{% elif update %}
   <div class="banner warn">BRO Backup {{ update.version }} is available (this NAS runs {{ version }}).
     <a href="{{ update.url }}" rel="noopener noreferrer" target="_blank">What changed</a> ·
+    {% if updater %}
+    <form method="post" action="{{ url_for('update_install') }}" style="display:inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Install update</button></form>
+    {% else %}
     <a href="{{ source_url }}#updating" rel="noopener noreferrer" target="_blank">How to update</a>
+    {% endif %}
     <form method="post" action="{{ url_for('update_dismiss') }}" style="display:inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Hide</button></form></div>
 {% endif %}

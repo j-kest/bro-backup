@@ -60,6 +60,7 @@ def init():
         os.chmod(secret_file, 0o600)
     with open(secret_file) as f:
         web.app.secret_key = f.read().strip()
+    updates.after_start()  # a requested update that just got installed: say so once
     # Seeds interrupted halfway (restart) simply start again
     for d in load_state()["destinations"]:
         if d.get("mode") == "seeding":

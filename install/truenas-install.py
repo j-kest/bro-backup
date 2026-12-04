@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.2.0
+# version : 1.3.0
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 04/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -11,6 +11,7 @@
 #   1. create a dataset for BRO Backup, with a quota
 #   2. add a daily snapshot task for it
 #   3. install the BRO Backup app
+#   4. optionally add a cron job that installs an update when you ask for it in the app
 # Run it in the TrueNAS shell:  sudo python3 truenas-install.py
 # Add --dry-run to only show what it would do.
 
@@ -185,6 +186,31 @@ def nas_ips():
 
 
 SETUP_CODE = secrets.token_urlsafe(12)  # only the link with this code opens the first-run setup
+UPDATER = False  # the cron job below is set up: the app may show "Install update"
+UPDATE_JOB = "BRO Backup: install requested updates"
+
+
+def update_command(pool):
+    """The cron job's command. It runs as root on the NAS, so it takes nothing from the app: it only looks
+    whether two files exist in the app's data folder. update-requested: the app asks for the newest image.
+    update-busy, touched in the last 12 hours: a backup runs, wait. Then the same as --update."""
+    d = f"/mnt/{pool}/{DATASET_NAME}"
+    return (f'F="{d}/update-requested"; B="{d}/update-busy"; '
+            'if [ -f "$F" ] && [ -z "$(find "$B" -mmin -720 2>/dev/null)" ]; then rm -f "$F"; '
+            f"{MIDCLT} call -j -jp description app.pull_images {APP_NAME} '{{\"redeploy\": true}}'; fi")
+
+
+def ensure_update_job(pool):
+    data = {"user": "root", "command": update_command(pool), "description": UPDATE_JOB, "enabled": True,
+            "schedule": {"minute": "*/15", "hour": "*", "dom": "*", "month": "*", "dow": "*"},
+            "stdout": True, "stderr": False}  # stdout True: hide the progress; errors go to root's mail
+    found = call("cronjob.query", json.dumps([["description", "=", UPDATE_JOB]])) or []
+    if found:
+        call("cronjob.update", str(found[0]["id"]), json.dumps(data), write=True)
+        ok("Cron job for updates brought up to date")
+    else:
+        call("cronjob.create", json.dumps(data), write=True)
+        ok(f"Cron job '{UPDATE_JOB}' added (every 15 minutes)")
 
 
 def compose(pool, nas_mounts, port, tz="UTC", lan_ips=()):
@@ -205,6 +231,7 @@ def compose(pool, nas_mounts, port, tz="UTC", lan_ips=()):
         "    environment:",
         f"      TZ: {tz}",
         f"      BRO_SETUP_CODE: \"{SETUP_CODE}\"",  # until the setup is done, only the link with this code opens it
+        *(["      BRO_UPDATER: \"truenas-cron\""] if UPDATER else []),  # the cron job installs requested updates
         *([f"      BRO_LAN_ADDRS: \"{','.join(lan_ips[:4])}\""] if lan_ips else []),  # bros on your network: direct
         "    ports:",
         f"      - \"{port}:8484\"",
@@ -299,6 +326,10 @@ def main():
         warn(f"Port {port} is already in use on this NAS.")
         port = ask_int("Choose another port", port + 6, 1024)
 
+    global UPDATER
+    UPDATER = ask_yes("Let the app ask this NAS to install a new version (an Install update button, or automatic)? "
+                      "Adds a cron job that looks every 15 minutes. Recommended")
+
     use_for_apps = False
     if not apps_pool:
         use_for_apps = ask_yes(f"Enable Apps on pool '{pool}'? (needed for BRO Backup)")
@@ -324,6 +355,8 @@ def main():
     lan_ips = nas_ips()
     if lan_ips:
         print(f"      bros on your network connect directly to {', '.join(lan_ips[:4])} (UDP 7841 and 7842)")
+    if UPDATER:
+        print(f"  - Cron job '{UPDATE_JOB}': every 15 minutes, installs a new version when you ask for it in the app")
     if not ask_yes("Continue?"):
         print("Nothing was changed.")
         return 0
@@ -363,6 +396,8 @@ def main():
 
         mounts = [(f"/mnt/{v}", v) for v in visible]
         install_app(existing_app, pool, mounts, port, visible, tz)
+        if UPDATER:
+            ensure_update_job(pool)
     except ApiError as e:
         err(f"Stopped: {e}")
         hint = lifecycle_hint()

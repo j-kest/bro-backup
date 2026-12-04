@@ -186,7 +186,16 @@
     <h2>Updates</h2>
     <label class="check"><input type="checkbox" name="update_check" value="1" {{ 'checked' if s.update_check }}>
       Check once a day whether there is a new version, and let me know</label>
-    <p class="muted">Asks GitHub for the latest release. Nothing about this NAS, your bros or your backups is sent. Updating is always up to you.</p>
+    <p class="muted">Asks GitHub for the latest release. Nothing about this NAS, your bros or your backups is sent.</p>
+    {% if updater %}
+    <label class="check"><input type="checkbox" name="auto_update" value="1" {{ 'checked' if s.auto_update }}>
+      Install new versions automatically <span class="muted">(otherwise with the Install update button on the overview)</span></label>
+    <p class="muted">Installed by {{ updaters[updater] }}: BRO Backup only asks, the NAS fetches the new version and restarts the app,
+      never while a backup runs. The app cannot update itself: that would need rights over the whole NAS.</p>
+    {% else %}
+    <p class="muted">Updating is up to you (<a href="{{ source_url }}#updating" rel="noopener noreferrer" target="_blank">how</a>).
+      With the job described there, an Install update button appears on the overview, and updates can go automatically.</p>
+    {% endif %}
   </section>
   <section>
     <h2>Display</h2>
