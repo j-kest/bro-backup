@@ -1,4 +1,4 @@
-# version : 1.8.1
+# version : 1.8.2
 # created by : JK and CF
 # last edited : 05/12/2026
 # Name : bro-backup (bro/core.py)
@@ -25,7 +25,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -467,6 +467,9 @@ def header_text(text):
 def send_ntfy(s, title, message, priority="high"):
     headers = {"Title": header_text(title), "Priority": priority, "Tags": "floppy_disk"}
     if s["ntfy_token"]:
+        if not s["ntfy_url"].lower().startswith("https://"):  # settings from before 1.8.2 can still hold this
+            raise RuntimeError("ntfy message not sent: the token would go to a plain http address. "
+                               "Use an https:// address under Settings, Notifications.")
         headers["Authorization"] = f"Bearer {s['ntfy_token']}"
     urllib.request.urlopen(urllib.request.Request(s["ntfy_url"], data=message.encode(),
                                                   headers=headers), timeout=10)
@@ -481,6 +484,9 @@ def send_mail(s, title, message):
     msg["From"] = s["mail_from"] or s["smtp_user"] or f"bro-backup@{slug(s['name']) or 'nas'}.local"
     msg["To"] = s["mail_to"]
     msg.set_content(f"{message}\n\n-- \nBRO Backup on {s['name'] or 'your NAS'}")
+    if s["smtp_security"] == "none" and s["smtp_user"]:  # settings from before 1.8.2 can still hold this
+        raise RuntimeError("Mail not sent: a login without STARTTLS or SSL/TLS would send the password as plain text. "
+                           "Choose STARTTLS or SSL/TLS under Settings, Notifications.")
     port = int(s["smtp_port"] or (465 if s["smtp_security"] == "ssl" else 587))
     ctx = ssl.create_default_context()
     if s["smtp_security"] == "ssl":

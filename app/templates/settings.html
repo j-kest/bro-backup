@@ -162,7 +162,7 @@
         <select name="smtp_security">
           <option value="starttls" {{ 'selected' if s.smtp_security == 'starttls' }}>STARTTLS (usually port 587)</option>
           <option value="ssl" {{ 'selected' if s.smtp_security == 'ssl' }}>SSL/TLS (usually port 465)</option>
-          <option value="none" {{ 'selected' if s.smtp_security == 'none' }}>None (only on your own network)</option>
+          <option value="none" {{ 'selected' if s.smtp_security == 'none' }}>None (only on your own network, without a login)</option>
         </select></label>
       <label>User name (optional)<input type="text" name="smtp_user" value="{{ s.smtp_user }}" autocomplete="off"></label>
       <label>Password<input type="password" name="smtp_password" placeholder="{{ 'set' if s.smtp_password else '' }}" autocomplete="new-password"></label>

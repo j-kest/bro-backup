@@ -148,6 +148,44 @@ class F5Settings(WebBase):
         self.assertIn("Settings saved", page)
         self.assertEqual(core.settings()["smtp_password"], "")
 
+    def test_smtp_login_needs_tls(self):
+        """Crypto audit 1.8.1, K2: no mail login without STARTTLS or SSL/TLS."""
+        self.login()
+        page = self.save(smtp_host="mail.example.be", smtp_security="none", smtp_user="nas",
+                         smtp_password="geheim", current_pw=PW)
+        self.assertIn("needs STARTTLS or SSL/TLS", page)
+        self.assertEqual(core.settings()["smtp_user"], "")
+        self.assertIn("Settings saved", self.save(smtp_host="relay.lan", smtp_security="none", current_pw=PW))
+        self.assertEqual(core.settings()["smtp_security"], "none")
+
+    def test_old_plain_login_is_not_sent(self):
+        """A state from before the check: send_mail refuses before it opens a connection."""
+        s = dict(core.DEFAULT_SETTINGS, smtp_host="mail.example.be", smtp_security="none", smtp_user="nas",
+                 smtp_password="geheim", mail_to="a@example.be")
+        with mock.patch.object(core.smtplib, "SMTP") as smtp, mock.patch.object(core.smtplib, "SMTP_SSL") as smtp_ssl:
+            with self.assertRaises(RuntimeError):
+                core.send_mail(s, "t", "m")
+        smtp.assert_not_called()
+        smtp_ssl.assert_not_called()
+
+    def test_ntfy_token_needs_https(self):
+        """Crypto audit 1.8.1, K3: an ntfy token only goes to an https:// address."""
+        self.login()
+        page = self.save(ntfy_url="http://ntfy.lan/topic", ntfy_token="tk_secret", current_pw=PW)
+        self.assertIn("only sent to an https:// address", page)
+        self.assertEqual(core.settings()["ntfy_token"], "")
+        self.assertIn("Settings saved", self.save(ntfy_url="http://ntfy.lan/topic", current_pw=PW))
+        self.assertIn("Settings saved", self.save(ntfy_url="https://ntfy.example/t", ntfy_token="tk_secret",
+                                                  current_pw=PW))
+        self.assertEqual(core.settings()["ntfy_token"], "tk_secret")
+
+    def test_old_ntfy_token_over_http_is_not_sent(self):
+        s = dict(core.DEFAULT_SETTINGS, ntfy_url="http://ntfy.lan/topic", ntfy_token="tk_secret")
+        with mock.patch.object(core.urllib.request, "urlopen") as op:
+            with self.assertRaises(RuntimeError):
+                core.send_ntfy(s, "t", "m")
+        op.assert_not_called()
+
 
 # ---------------------------------------------------------------- F6: the emergency keys
 class F6Keys(WebBase):

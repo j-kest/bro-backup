@@ -1,6 +1,6 @@
 # version : 1.7.0
 # created by : JK and CF
-# last edited : 29/11/2026
+# last edited : 05/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -1129,6 +1129,9 @@ def settings_page():
                 s["night_end"] = min(23, max(0, int(f.get("night_end", 7))))
                 s["ntfy_url"] = f.get("ntfy_url", "").strip()
                 s["ntfy_token"] = f.get("ntfy_token", "").strip() or s["ntfy_token"]
+                if s["ntfy_token"] and s["ntfy_url"] and not s["ntfy_url"].lower().startswith("https://"):
+                    raise ValueError("an ntfy token is only sent to an https:// address: without https it goes over "
+                                     "the network as plain text")
                 s["append_only"] = f.get("append_only") == "1"
                 s["alert_hours"] = min(ALERT_HOURS_MAX, max(24, int(f.get("alert_hours", 72))))
                 s["default_quota_gib"] = max(1, int(f.get("default_quota_gib", 500)))
@@ -1147,6 +1150,9 @@ def settings_page():
                     s["smtp_password"] = ""
                 else:
                     s["smtp_password"] = f.get("smtp_password", "") or s["smtp_password"]
+                if s["smtp_security"] == "none" and s["smtp_user"]:
+                    raise ValueError("a mail login needs STARTTLS or SSL/TLS: without it the password goes over the "
+                                     "network as plain text")
                 s["mail_method"] = "m365" if f.get("mail_method") == "m365" else "smtp"
                 for k in ("m365_tenant", "m365_client_id", "m365_sender"):
                     s[k] = f.get(k, s.get(k, "")).strip()

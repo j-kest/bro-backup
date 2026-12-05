@@ -194,15 +194,7 @@ Tips:
 - Leave UrBackup's automatic database backup on (it is on by default and lands in the `urbackup` folder of the storage), so a new UrBackup server can take over the storage after a crash.
 - UrBackup's own settings, its clients and its restores stay in the UrBackup web interface; BRO Backup never changes anything there.
 
-**Putting the client on a Windows PC**: `install/urbackup-client.ps1` asks your UrBackup server for an installer made for that PC (its name and its own key inside) and runs it silently, as administrator:
-
-```powershell
-.\urbackup-client.ps1 -Server http://truenas.local:55414 -AllowHttp
-```
-
-The installer runs as administrator, and UrBackup cannot sign an installer its server makes per computer. Over plain http, anyone on your network who pretends to be the server could hand out his own program, so the script refuses http unless you add `-AllowHttp` (fine on a network you trust). Put the UrBackup web interface behind https to drop that switch.
-
-Make a separate UrBackup web user for it with only the rights `status: some` and `add_client: all`, and turn on **Download client from update server** in UrBackup's general settings. From an RMM tool, pass the login in the `URBACKUP_USER` and `URBACKUP_PASSWORD` environment variables; `-DownloadOnly` only fetches the installer. This follows UrBackup's own example ([Download custom client installer via Python](https://urbackup.atlassian.net/wiki/spaces/US/pages/9568258/Download+custom+client+installer+via+Python)).
+**Putting the client on a Windows PC**: download the client from your UrBackup web interface, or script it with UrBackup's own example ([Download custom client installer via Python](https://urbackup.atlassian.net/wiki/spaces/US/pages/9568258/Download+custom+client+installer+via+Python)). Reach the UrBackup web interface over https when you do: its login answer is built with MD5 and the installer it makes is not signed, so over plain http someone on your network could catch the login or swap the installer.
 
 ## Restore test
 
@@ -409,7 +401,7 @@ Only someone with admin access to the NAS itself can do this.
 | Stop at (backup window) | no window | Scheduled backups only run between the backup hour and this hour |
 | With more than one bro: one at a time | on | Scheduled backups to several bros run one after the other, longest waiting first |
 | ntfy URL and token | empty | Push notifications when a backup fails or falls behind |
-| Email (SMTP) | empty | The same notifications by email. STARTTLS, SSL/TLS or none |
+| Email (SMTP) | empty | The same notifications by email. STARTTLS, SSL/TLS or none (none only without a login) |
 | Email via Microsoft 365 | off | The same notifications through the Microsoft Graph API, see "Email through Microsoft 365" |
 | Notify after | 72 hours | Hours without a successful backup before you get a notification |
 | Default space per bro | 500 GiB | Suggested when creating a code |
