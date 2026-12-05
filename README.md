@@ -489,7 +489,7 @@ BRO Backup cannot update itself: that would need the TrueNAS API or the Docker s
 After the restart you get a notification "BRO Backup is updated to ...". When nothing picks up the request within 45 minutes, the overview says so.
 
 - **TrueNAS**: the installer asks "Let the app ask this NAS to install a new version?" and then adds the cron job **BRO Backup: install requested updates** (System → Advanced Settings → Cron Jobs) and tells the app it is there. An installation made before 1.8.0 gets it by running the full installer once (not `--update`).
-- **Synology**: add `BRO_UPDATER: "synology-task"` under `environment` in the compose file, and in **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, user `root`, every 15 minutes:
+- **Synology**: add `BRO UPDATER` under `environment` in the compose file, and in **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, user `root`, every 15 minutes:
   ```sh
   F=/volume1/docker/bro-backup/update-requested; B=/volume1/docker/bro-backup/update-busy; if [ -f "$F" ] && [ -z "$(find "$B" -mmin -720 2>/dev/null)" ]; then rm -f "$F"; cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d; fi
   ```
