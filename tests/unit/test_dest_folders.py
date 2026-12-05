@@ -116,3 +116,15 @@ class PageWidth(WebBase):
         self.assertEqual(core.settings()["page_width"], "wide")
         self.c.post("/logout", data={"csrf": self.csrf("/")})
         self.assertIn('<body class="w-wide">', self.c.get("/login").get_data(as_text=True))  # also before login
+
+
+class SettingsTabs(WebBase):
+    def test_every_section_has_a_tab(self):
+        self.login()
+        page = self.c.get("/settings").get_data(as_text=True)
+        for tab in ("folders", "schedule", "notifications", "bros", "system"):
+            self.assertIn(f'data-tab-for="{tab}"', page)
+            self.assertIn(f'data-tab="{tab}"', page)
+        self.assertEqual(page.count("<section"), page.count("data-tab=\""))  # no section outside the tabs
+        self.assertLess(page.index('id="recovery"'), page.index('id="settings-form"'))  # its forms are not nested
+        self.assertIn('href="/settings#recovery"', self.c.get("/").get_data(as_text=True))  # a to-do opens its tab

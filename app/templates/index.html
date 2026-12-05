@@ -81,7 +81,7 @@
   </div>
   {% if safety.todo %}
   <ul class="safety-todo">
-    {% for i in safety.todo[:3] %}<li><a href="{{ url_for(i.link) }}">{{ i.fix }}</a> <span class="muted">(+{{ i.points }})</span></li>{% endfor %}
+    {% for i in safety.todo[:3] %}<li>{% set to = i.link.split('#') %}<a href="{{ url_for(to[0]) }}{{ '#' ~ to[1] if to|length > 1 }}">{{ i.fix }}</a> <span class="muted">(+{{ i.points }})</span></li>{% endfor %}
   </ul>
   {% endif %}
   <details><summary class="muted">How the score is made</summary>

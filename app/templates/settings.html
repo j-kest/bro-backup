@@ -1,10 +1,43 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Settings</h1>
+<nav class="tabs" id="settings-tabs" role="tablist" aria-label="Settings" hidden>
+  {% for id, label in [('folders', 'Folders'), ('schedule', 'Schedule'), ('notifications', 'Notifications'), ('bros', 'Bros'), ('system', 'System')] %}
+  <button type="button" role="tab" data-tab-for="{{ id }}" aria-selected="false">{{ label }}</button>{% endfor %}
+</nav>
+<section id="recovery" data-tab="system">
+  <h2>Recovery code</h2>
+  {% if rc.key %}
+    <p>Set on {{ rc.created|ltime }}. An encrypted copy of your keys is stored at:</p>
+    <ul>
+      {% for d in dests %}<li>{{ d.name }}: {% if d.escrow_at %}<span class="ok">updated {{ d.escrow_at|ltime }}</span>{% else %}<span class="warn">not sent yet</span>{% endif %}</li>
+      {% else %}<li class="muted">no bros yet</li>{% endfor %}
+    </ul>
+  {% else %}
+    <p class="err">No recovery code yet. Without a code or a key file you cannot restore anything after a crash.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('recovery_new') }}"
+        data-confirm="Create a new recovery code? The old one stops working.">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
+      {% include "_reauth.html" %}
+      <button class="ghost">{{ 'Create a new recovery code' if rc.key else 'Create a recovery code' }}</button>
+    </div>
+  </form>
+  <form method="post" action="{{ url_for('keys') }}" id="keys" class="keys-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <p class="muted">Also want a file with every key? Keep it in your password manager, not on this NAS. You get a notification each time it is downloaded.</p>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
+      <label style="margin:0">Current password<input type="password" name="current_pw" autocomplete="new-password" required></label>
+      {% if s.totp_secret %}<label style="margin:0">Code from your app<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>{% endif %}
+      <button class="ghost">Download emergency keys</button>
+    </div>
+  </form>
+</section>
 <form method="post" id="settings-form">
   <button class="default-submit" tabindex="-1" aria-hidden="true">Save</button>{# Enter in a field saves, not the first button below #}
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <section>
+  <section data-tab="folders" id="folders">
     <h2>Folders</h2>
     {% with selected = s.sources %}{% include "_folders.html" %}{% endwith %}
     <h2 style="margin-top:16px">PCs and servers (UrBackup)</h2>
@@ -18,19 +51,11 @@
     {% endfor %}
     <p><button class="ghost" formaction="{{ url_for('urbackup_scan') }}" formmethod="post">Look for UrBackup</button>
       <span class="muted">Looks 3 levels deep under /nas. Also done every hour by itself.</span></p>
-    {% if plan %}
-    <h2 style="margin-top:16px">Where each folder is read from</h2>
-    <table>
-      <tr><th>Folder</th><th>Read from</th></tr>
-      {% for i in plan %}<tr><td><code>{{ i.key }}</code></td>
-        <td>{% if i.origin.startswith('zfs:') %}<span class="badge ok">ZFS snapshot</span> <span class="muted">{{ i.origin[4:] }}</span>
-            {% elif i.origin == 'dump' %}<span class="badge ok">database dumps</span>
-            {% else %}<span class="badge warn">live</span>{% if i.note %} <span class="muted">{{ i.note }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
-    </table>
+    <h2 style="margin-top:16px">Snapshots</h2>
     <label class="check"><input type="checkbox" name="use_zfs_snapshots" value="1" {{ 'checked' if s.use_zfs_snapshots }}>
       Read from the newest ZFS snapshot when there is one: databases and files being written are backed up in a consistent state</label>
     <label>Use a snapshot only if it is at most this old (hours)<input type="number" name="snapshot_max_age_h" min="1" max="336" value="{{ s.snapshot_max_age_h }}" style="max-width:160px"></label>
-    {% endif %}
+    {% if plan %}<p class="muted">Where each folder is read from now (snapshot or live): see the <a href="{{ url_for('selfcheck_page') }}">Self-check</a>.</p>{% endif %}
     <h2 style="margin-top:16px">Leave out</h2>
     <label class="check"><input type="checkbox" name="exclude_defaults" value="1" {{ 'checked' if s.exclude_defaults }}>
       Skip junk: <span class="muted">{{ default_excludes|join(', ') }}</span></label>
@@ -43,7 +68,7 @@
     <p class="muted">A pattern without a slash matches a file or folder name anywhere. Changes apply from the next backup on.</p>
     {% if excluded %}<p class="muted">Always excluded: your own bro-backup folder ({{ excluded|join(', ') }}), so your bros' data never leaves again.</p>{% endif %}
   </section>
-  <section id="databases">
+  <section id="databases" data-tab="folders">
     <h2>Databases</h2>
     <p class="muted">A database that is being written during a backup can come back broken. For SQLite databases (Vaultwarden, Home Assistant and many small apps) BRO Backup makes a consistent copy just before every backup, and sends it along as the folder <code>@databases</code>.</p>
     {% if db_scan.running %}<p class="warn">Looking for databases… refresh in a moment.</p>{% endif %}
@@ -71,7 +96,7 @@
     <p><button class="ghost" formaction="{{ url_for('databases_scan') }}" formmethod="post">Look for databases</button>
       <span class="muted">{% if db_scan.at %}Last looked {{ db_scan.at|ltime }}.{% endif %} Tick the ones to dump and save.</span></p>
   </section>
-  <section>
+  <section data-tab="schedule" id="schedule">
     <h2>Schedule and retention</h2>
     <div class="grid">
       <label>Back up every night at
@@ -104,7 +129,7 @@
       With more than one bro: back up to one bro at a time <span class="muted">(recommended: less load on your disks, and each
       backup gets the whole upload. The bro that waited longest for a good backup goes first. Off: all start at the same time.)</span></label>
   </section>
-  <section>
+  <section data-tab="notifications" id="notifications">
     <h2>Notifications</h2>
     <div class="grid">
       <label>ntfy URL (optional)<input type="text" name="ntfy_url" value="{{ s.ntfy_url }}" placeholder="https://ntfy.sh/my-secret-topic"></label>
@@ -155,7 +180,7 @@
       <button class="ghost" formaction="{{ url_for('report_now') }}" formmethod="post">Send the weekly report now</button>
       <span class="muted">Uses the saved settings: save first.</span></p>
   </section>
-  <section>
+  <section data-tab="bros" id="bros">
     <h2>Space for bros</h2>
     <div class="grid">
       <label>Default space per bro (GiB)<input type="number" name="default_quota_gib" min="1" value="{{ s.default_quota_gib }}"></label>
@@ -173,7 +198,7 @@
       Ransomware alarm: warn me when a backup looks like files were encrypted or deleted, and keep all old versions until I have looked</label>
     <p class="muted">Tip: put the bro-backup folder on its own dataset with a quota and daily ZFS snapshots. That protects your bros against ransomware, even without append-only.</p>
   </section>
-  <section id="lan">
+  <section id="lan" data-tab="bros">
     <h2>Local network</h2>
     <label>This NAS's addresses on your network
       <input type="text" name="lan_addrs" value="{{ lan_addrs|join(', ') }}" placeholder="192.168.1.50" maxlength="200"></label>
@@ -182,7 +207,7 @@
       <code>7841</code> and <code>7842</code> on the same numbers: add <code>"7841:7841/udp"</code> and
       <code>"7842:7842/udp"</code> under <code>ports</code>. Your bros get the new address right after you save.</p>
   </section>
-  <section>
+  <section data-tab="system" id="system">
     <h2>Updates</h2>
     <label class="check"><input type="checkbox" name="update_check" value="1" {{ 'checked' if s.update_check }}>
       Check once a day whether there is a new version, and let me know</label>
@@ -197,7 +222,7 @@
       With the job described there, an Install update button appears on the overview, and updates can go automatically.</p>
     {% endif %}
   </section>
-  <section>
+  <section data-tab="system">
     <h2>Display</h2>
     <label>Page width on a computer
       <select name="page_width" style="max-width:320px">
@@ -206,7 +231,7 @@
       </select></label>
     <p class="muted">On a phone every choice looks the same.</p>
   </section>
-  <section>
+  <section data-tab="system">
     <h2>Password and two-step login</h2>
     <p>Change your password and turn on two-step login under <a href="{{ url_for('security_page') }}">Security</a>.</p>
   </section>
@@ -231,35 +256,41 @@
     f.addEventListener("input", function () { u.hidden = false; });
     f.addEventListener("change", function () { u.hidden = false; });
   })();
+  document.addEventListener("DOMContentLoaded", function () {  // tabs: without JavaScript every section shows, one under the other
+    var nav = document.getElementById("settings-tabs");
+    if (!nav) return;
+    var tabs = Array.prototype.map.call(nav.querySelectorAll("[data-tab-for]"), function (b) { return b.dataset.tabFor; });
+    var KEY = "bro-settings-tab";
+    function open(name, scrollTo) {
+      document.querySelectorAll("[data-tab]").forEach(function (el) { el.hidden = el.dataset.tab !== name; });
+      nav.querySelectorAll("[data-tab-for]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tabFor === name ? "true" : "false"); });
+      try { sessionStorage.setItem(KEY, name); } catch (e) {}
+      if (history.replaceState) history.replaceState(null, "", "#" + name);
+      if (scrollTo) scrollTo.scrollIntoView();
+    }
+    function fromHash() {
+      var h = decodeURIComponent(location.hash.slice(1));
+      if (tabs.indexOf(h) >= 0) return [h, null];
+      var el = h && document.getElementById(h), part = el && el.closest("[data-tab]");
+      return part ? [part.dataset.tab, el] : null;
+    }
+    nav.hidden = false;
+    nav.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-tab-for]");
+      if (b) open(b.dataset.tabFor);
+    });
+    nav.addEventListener("keydown", function (e) {  // arrow keys move between tabs
+      var i = tabs.indexOf((document.activeElement.dataset || {}).tabFor);
+      if (i < 0 || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+      var next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      open(next); nav.querySelector('[data-tab-for="' + next + '"]').focus(); e.preventDefault();
+    });
+    window.addEventListener("hashchange", function () { var t = fromHash(); if (t) open(t[0], t[1]); });
+    var start = fromHash(), saved = null;
+    try { saved = sessionStorage.getItem(KEY); } catch (e) {}
+    if (start) open(start[0], start[1]);
+    else open(tabs.indexOf(saved) >= 0 ? saved : tabs[0]);
+  });
 </script>
 
-<section id="recovery" style="margin-top:16px">
-  <h2>Recovery code</h2>
-  {% if rc.key %}
-    <p>Set on {{ rc.created|ltime }}. An encrypted copy of your keys is stored at:</p>
-    <ul>
-      {% for d in dests %}<li>{{ d.name }}: {% if d.escrow_at %}<span class="ok">updated {{ d.escrow_at|ltime }}</span>{% else %}<span class="warn">not sent yet</span>{% endif %}</li>
-      {% else %}<li class="muted">no bros yet</li>{% endfor %}
-    </ul>
-  {% else %}
-    <p class="err">No recovery code yet. Without a code or a key file you cannot restore anything after a crash.</p>
-  {% endif %}
-  <form method="post" action="{{ url_for('recovery_new') }}"
-        data-confirm="Create a new recovery code? The old one stops working.">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
-      {% include "_reauth.html" %}
-      <button class="ghost">{{ 'Create a new recovery code' if rc.key else 'Create a recovery code' }}</button>
-    </div>
-  </form>
-  <form method="post" action="{{ url_for('keys') }}" id="keys" class="keys-form">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <p class="muted">Also want a file with every key? Keep it in your password manager, not on this NAS. You get a notification each time it is downloaded.</p>
-    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
-      <label style="margin:0">Current password<input type="password" name="current_pw" autocomplete="new-password" required></label>
-      {% if s.totp_secret %}<label style="margin:0">Code from your app<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>{% endif %}
-      <button class="ghost">Download emergency keys</button>
-    </div>
-  </form>
-</section>
 {% endblock %}

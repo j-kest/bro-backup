@@ -1,6 +1,6 @@
-# version : 0.10.8
+# version : 1.8.1
 # created by : JK and CF
-# last edited : 05/11/2026
+# last edited : 05/12/2026
 # Name : bro-backup (bro/safety.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -50,29 +50,29 @@ def compute(st=None):
     item(15, bool(fresh) and len(tested) == len(fresh),
          "Restore test passed this month" if fresh and len(tested) == len(fresh) else "No passed restore test this month",
          "Run a restore test under Restore" if s.get("restore_test", True) else "Turn on the monthly restore test",
-         "settings_page")
+         "settings_page#bros")
     damaged = [d for d in dests if d.get("full_check") and not d["full_check"].get("ok")]
     item(10, not damaged, "No damage found in your backups" if not damaged else f"Damaged data at {damaged[0]['name']}",
          "Open Restore next to that bro and repair", "index")
     item(10, bool(st["recovery"].get("key")), "Recovery code set" if st["recovery"].get("key") else "No recovery code",
-         "Create one: without it you cannot get anything back after a crash", "settings_page")
+         "Create one: without it you cannot get anything back after a crash", "settings_page#recovery")
     keys = [d for d in dests if d.get("escrow_at")]
     item(5, bool(keys), f"Key copy at {keys[0]['name']}" if keys else "No key copy at a bro yet",
-         "Set a recovery code; the key copy follows by itself", "settings_page")
+         "Set a recovery code; the key copy follows by itself", "settings_page#recovery")
     ch = notification_channels(s)
     item(10, bool(ch), f"Notifications by {', '.join(ch)}" if ch else "No notifications: you would not hear about problems",
-         "Set up ntfy or email", "settings_page")
+         "Set up ntfy or email", "settings_page#notifications")
     watch, alarm = s.get("ransomware_watch", True), st.get("alarm")
     item(5, watch and not alarm, "Ransomware alarm watching" if watch and not alarm else
          ("Ransomware alarm is ON" if alarm else "Ransomware alarm is off"),
-         "Check your files, see the red banner" if alarm else "Turn it on in Settings", "index" if alarm else "settings_page")
+         "Check your files, see the red banner" if alarm else "Turn it on in Settings", "index" if alarm else "settings_page#bros")
 
     from . import urbackup  # late import: only needed when UrBackup is there
     ub = [x for x in urbackup.status(st) if x["clients"]]
     if ub:  # computers backed up by UrBackup count too; the score stays out of 100
         out = [x for x in ub if not x["included"]]
         item(10, not out, "UrBackup storage goes offsite" if not out else f"UrBackup storage {out[0]['rel']} stays at home",
-             "Include the UrBackup folder in Settings", "settings_page")
+             "Include the UrBackup folder in Settings", "settings_page#folders")
         silent = [c for x in ub for c in x["clients"] if not c["ok"]]
         item(10, not silent, "Every computer backed up recently" if not silent else
              f"{len(silent)} computer(s) without a recent backup, such as {silent[0]['name']}",

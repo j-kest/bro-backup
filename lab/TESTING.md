@@ -241,6 +241,10 @@ diagnostics bundle (Logs page) of both bros and send it along.
   With a newer release out, the overview shows "Install update": click it, and within 15 minutes the app restarts
   on the new version and a notification "BRO Backup is updated to ..." arrives. Start a backup first: the update
   waits until it is done.
+- [ ] **67. Settings in tabs.** Settings shows the tabs Folders, Schedule, Notifications, Bros and System; Save
+  stays at the bottom of the screen. Change something on one tab, switch tab and save: both are kept. The to-do
+  "Set up ntfy or email" on the overview opens the Notifications tab, "No recovery code" the System tab. After
+  saving, the same tab opens again. On a phone the tabs scroll sideways.
 
 ### Help
 

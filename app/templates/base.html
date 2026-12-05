@@ -63,6 +63,14 @@
   .fopen-gap { display:inline-block; width:22px; }
   .fsize { font-size:12px; margin-left:6px; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .folders-total { margin:8px 0 4px; font-weight:600; }
+  .tabs { display:flex; gap:4px; overflow-x:auto; margin:0 0 16px; border-bottom:1px solid var(--line); scrollbar-width:thin; }
+  .tabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--muted);
+    padding:8px 12px; margin:0 0 -1px; font:inherit; white-space:nowrap; cursor:pointer; }
+  .tabs button:hover, .tabs button:active { color:var(--fg); background:none; border-color:transparent; }
+  .tabs button:hover { border-bottom-color:var(--line); }
+  .tabs button[aria-selected="true"], .tabs button[aria-selected="true"]:hover { color:var(--fg); background:none;
+    border-color:transparent; border-bottom-color:var(--accent); font-weight:600; }
+  .tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   .savebar { position:sticky; bottom:0; z-index:5; display:flex; justify-content:flex-end; align-items:center; gap:12px;
              background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 16px;
              padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow:0 -4px 12px rgba(0,0,0,.12); }
