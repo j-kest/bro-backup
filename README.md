@@ -483,9 +483,9 @@ After the restart you get a notification "BRO Backup is updated to ...". When no
 - **TrueNAS**: the installer asks "Let the app ask this NAS to install a new version?" and then adds the cron job **BRO Backup: install requested updates** (System → Advanced Settings → Cron Jobs) and tells the app it is there. An installation made before 1.8.0 gets it by running the full installer once (not `--update`).
 - **Synology**: add `BRO UPDATER` under `environment` in the compose file, and in **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, user `root`, every 15 minutes:
   ```sh
-  F=/volume1/docker/bro-backup/update-requested; B=/volume1/docker/bro-backup/update-busy; if [ -f "$F" ] && [ -z "$(find "$B" -mmin -720 2>/dev/null)" ]; then rm -f "$F"; cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d; fi
+  C=$(docker ps -q --filter label=com.docker.compose.service=bro-backup | head -1); [ -n "$C" ] || exit 0; S=$(docker inspect -f '{{ range .Mounts }}{{ if eq .Destination "/data" }}{{ .Source }}{{ end }}{{ end }}' "$C"); F="$S/update-requested"; B="$S/update-busy"; if [ -f "$F" ] && [ -z "$(find "$B" -mmin -720 2>/dev/null)" ]; then rm -f "$F"; P=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$C"); D=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$C"); cd "$D" && docker compose -p "$P" pull && docker compose -p "$P" up -d; fi
   ```
-  Change the two folders if your data or project is elsewhere. (Not tried on a real Synology.)
+  The script finds everything itself from the running app: its data folder, and the project name and folder Container Manager gave it. That matters: `docker compose` run in another folder, or without `-p`, makes a second project with a second container next to the real one. (Not tried on a real Synology.)
 
 ### By hand
 
@@ -497,7 +497,7 @@ The image tag in the compose file is the major version (`1`), so every 1.x relea
   ```
   It fetches the newest image and restarts the app, without questions, and says which version you went from and to. TrueNAS's own "Update available" for custom apps is not reliable, and a plain `docker pull` does not restart the app on the new image.
 - **Any Docker host**: `docker compose pull && docker compose up -d` in the folder of the compose file.
-- **Synology**: in Container Manager, download the image again under **Image**, then restart the project, or `cd /volume1/docker/bro-backup-app && docker compose pull && docker compose up -d` over SSH. Compose only restarts the app when the image really changed. (Not tried on a real Synology.)
+- **Synology**: in Container Manager, download the image again under **Image**, then restart the project, or over SSH `docker compose -p <project> pull && docker compose -p <project> up -d` in the project's folder, with the project name as Container Manager shows it. Compose only restarts the app when the image really changed. (Not tried on a real Synology.)
 
 Coming from an older tag (`0.10`, `1.0` or `1.1`), change it to `1` once. Bros on different versions keep working together: 0.10.2 backs up to and from bros on 0.9.0, and pairs made on 0.9.0 get the new features once both sides have updated (see Tested). Update to 0.10.2 rather than 0.10.0 or 0.10.1: only 0.10.2 links pairs made on 0.9.
 
