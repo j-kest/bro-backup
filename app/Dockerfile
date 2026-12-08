@@ -1,6 +1,6 @@
-# version : 0.10
+# version : 0.11
 # created by : JK and CF
-# last edited : 01/11/2026
+# last edited : 08/12/2026
 # Name : bro-backup (Dockerfile)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -13,21 +13,21 @@
 FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
 
 ARG TARGETARCH
-ARG RESTIC_VERSION=0.18.1
-ARG REST_SERVER_VERSION=0.14.0
-ARG DUMBPIPE_VERSION=0.40.1
+ARG RESTIC_VERSION=0.20.0
+ARG REST_SERVER_VERSION=0.15.0
+ARG DUMBPIPE_VERSION=0.40.3
 
 RUN apk add --no-cache ca-certificates tzdata && \
     set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) RA=amd64; DA=x86_64; \
-             RESTIC_SHA=680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d; \
-             RS_SHA=4c9c95bc079a0334e81fad379b19dc5c3353c71c2c88d652cafce2081c2b1c66; \
-             DP_SHA=66aee1e249890ee63678dfc8f18ce3671e691673c83bbd72bf9a54c4d32da85c ;; \
+             RESTIC_SHA=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
+             RS_SHA=822e3d7211077305ec358a8c6548ef46307ae53f71bc6a4a6da72ac53e35e007; \
+             DP_SHA=c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445 ;; \
       arm64) RA=arm64; DA=aarch64; \
-             RESTIC_SHA=87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45; \
-             RS_SHA=cef139cbe8b27b16bda731d17f093b0aa466b8c60b136c12d78b6f2bff3daf22; \
-             DP_SHA=1529c49598ac15d9413bf7f29a09c04cf2f5dc3af1b9080a1b50855a77846c47 ;; \
+             RESTIC_SHA=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef; \
+             RS_SHA=1ed250ee1cc6229ca0d22085616292233d9714d4820bf5e4c37e1b29fc4de8ea; \
+             DP_SHA=15d9a084538dddc92149716ea1f12af1b3911de2c312609b8eea2a732310f2ba ;; \
       *) echo "Architecture ${TARGETARCH} not supported"; exit 1 ;; \
     esac; \
     cd /tmp; \

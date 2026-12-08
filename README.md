@@ -344,9 +344,9 @@ The copy is made in a safe order (versions before data), so every version on the
 | Component | Role |
 |---|---|
 | App (Python/Flask) | Wizard, dashboard, schedule, pairing, seed, import, recovery, notifications. Manages the parts below. |
-| restic 0.18.1 | Encrypts and deduplicates your data before it leaves |
-| rest-server 0.14.0 | Receives your bros' backups, each in its own private repository |
-| dumbpipe 0.40.1 (iroh) | Connection by key, with NAT hole punching and a relay as fallback |
+| restic 0.20.0 | Encrypts and deduplicates your data before it leaves |
+| rest-server 0.15.0 | Receives your bros' backups, each in its own private repository |
+| dumbpipe 0.40.3 (iroh) | Connection by key, with NAT hole punching and a relay as fallback |
 
 Binaries are pinned by version and SHA256 in the Dockerfile.
 
@@ -509,7 +509,7 @@ After an update everyone has to log in again.
 
 dumbpipe uses the public relays of n0, the company behind iroh. n0 calls them "suitable for development and testing", rate-limited and without uptime guarantees ([iroh docs](https://docs.iroh.computer/concepts/relays)). Most connections do not need them: according to the same page, about 9 in 10 network situations allow a direct connection, and the relay is only a fallback. Your data stays encrypted end to end, so the risk is availability and speed, not privacy.
 
-**Your own relay** is possible with iroh (the open source `iroh-relay` server with a domain name and Let's Encrypt, see [self-hosting](https://docs.iroh.computer/iroh-services/relays/self-hosted.md)), but dumbpipe 0.40.1 cannot use it yet: it has no option to choose a relay. Two pull requests that add one are open upstream ([#105](https://github.com/n0-computer/dumbpipe/pull/105), [#121](https://github.com/n0-computer/dumbpipe/pull/121)). When dumbpipe gets that option, BRO Backup will get a relay setting.
+**Your own relay** is possible with iroh (the open source `iroh-relay` server with a domain name and Let's Encrypt, see [self-hosting](https://docs.iroh.computer/iroh-services/relays/self-hosted.md)), but dumbpipe 0.40.3 cannot use it yet: it has no option to choose a relay. Two pull requests that add one are open upstream ([#105](https://github.com/n0-computer/dumbpipe/pull/105), [#121](https://github.com/n0-computer/dumbpipe/pull/121)). When dumbpipe gets that option, BRO Backup will get a relay setting.
 
 Until then, the surest way around the relays is a direct connection: forward UDP ports 7841 and 7842 on the router to the NAS and add `"7841:7841/udp"` and `"7842:7842/udp"` under `ports`. **Speed** next to a bro shows whether the connection is direct or via relay.
 

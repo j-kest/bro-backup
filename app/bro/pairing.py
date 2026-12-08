@@ -1,6 +1,6 @@
-# version : 1.2.0
+# version : 1.2.1
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 08/12/2026
 # Name : bro-backup (bro/pairing.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -87,7 +87,7 @@ def check_peer_fields(name, dt, pt, user, pw):
 def add_destination(name, dt, pt, user, pw, seed=False, accepting=False, receiver_user=None):
     name = check_peer_fields(name, dt, pt, user, pw)
     # accepting: the bro is about to rotate the password from the code. No backup may start before
-    # that: rest-server keeps accepting the old password for up to 30 s, and a backup that started
+    # that: rest-server keeps accepting the old password for up to a minute (its login cache), and a backup that started
     # with it would fail halfway.
     dt, pt = lan.clean_peer_ticket(dt), lan.clean_peer_ticket(pt)
     if not (dt and pt):

@@ -41,6 +41,25 @@ class DestFolders(WebBase):
         self.assertEqual([i["key"] for i in backup.backup_plan(own)], ["data/photos"])
         self.assertNotEqual(backup.sources_key(d=own), backup.sources_key(d=self.d))
 
+    def test_own_data_folder_is_never_backed_up(self):
+        """A chosen folder with BRO Backup's own data is skipped with a warning, not backed up as an empty version."""
+        for marker, folder in ((core.DATA_MARKER, self.docs), (core.SEED_MARKER, self.films)):
+            with open(os.path.join(folder, marker), "w") as f:
+                f.write("x")
+        self.assertEqual([i["key"] for i in backup.backup_plan(self.d)], ["data/photos"])
+        self.assertEqual(backup.own_data_sources(self.d), ["data/docs", "data/films"])
+        os.makedirs(os.path.join(self.photos, "inner"))  # deeper down restic leaves it out by itself
+        open(os.path.join(self.photos, "inner", core.DATA_MARKER), "w").close()
+        self.assertEqual([i["key"] for i in backup.backup_plan(self.d)], ["data/photos"])
+        with mock.patch.object(backup, "_run_restic_item", return_value=(0, "", None, {})) as run:
+            _totals, warning, _info = backup.restic_backup(self.d, "Backup")
+        self.assertEqual(run.call_count, 1)
+        self.assertIn("data/docs: holds BRO Backup's own data", warning)
+        self.assertIn("data/films: holds BRO Backup's own data", warning)
+        only = dict(self.d, sources=[self.docs])
+        with self.assertRaisesRegex(backup.JobError, "Nothing to back up"):
+            backup.restic_backup(only, "Backup")
+
     def test_adding_needs_no_password_leaving_out_does(self):
         self.login()
         page = self.c.get(self.url).get_data(as_text=True)

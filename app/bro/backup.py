@@ -1,6 +1,6 @@
-# version : 1.6.0
+# version : 1.6.1
 # created by : JK and CF
-# last edited : 26/11/2026
+# last edited : 08/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -270,12 +270,25 @@ def newest_snapshot(root):
     return (name, when), None
 
 
+def is_own_data(path):
+    """A folder that holds BRO Backup's own data: the bros' backups (DATA_MARKER) or a seed (SEED_MARKER)."""
+    return any(os.path.exists(os.path.join(path, m)) for m in (DATA_MARKER, SEED_MARKER))
+
+
+def own_data_sources(d=None):
+    """The chosen folders that are skipped because they are BRO Backup's own data, as names (relative to /nas).
+    restic would back up such a folder as just its marker file: a near-empty version without a word of warning."""
+    nas = os.path.realpath(NAS_DIR)
+    return sorted(os.path.relpath(os.path.realpath(p), nas) for p in dest_sources(d)
+                  if os.path.isdir(p) and is_own_data(p))
+
+
 def backup_plan(d=None):
     """One item per folder this bro gets (his own choice or the folders in Settings): where restic reads it
     (live folder or ZFS snapshot) and how it is named."""
     s = settings()
     nas = os.path.realpath(NAS_DIR)
-    sources = sorted({os.path.realpath(p) for p in dest_sources(d, s) if os.path.isdir(p)})
+    sources = sorted({os.path.realpath(p) for p in dest_sources(d, s) if os.path.isdir(p) and not is_own_data(p)})
     # a folder inside another selected folder is already covered
     sources = [p for p in sources if not any(p != q and p.startswith(q + os.sep) for q in sources)]
     plan = []
@@ -334,12 +347,16 @@ def restic_backup(d, label, repo_path=None, deadline=None, force=False):
     """
     s = settings()
     plan = backup_plan(d)
+    own = [f"{k}: holds BRO Backup's own data (your bros' backups or a seed), so it is never backed up. "
+           "Untick it" for k in own_data_sources(d)]
     if not plan:
+        if own:
+            raise JobError("Nothing to back up:\n" + "\n".join(own))
         raise JobError("No folders selected to back up (Settings)" if d.get("sources") is None else
                        f"No folders chosen for {d['name']} (Folders, next to him on the overview)")
     host = slug(s["name"])
     totals = {"data_added": 0, "total_bytes_processed": 0, "files_new": 0, "files_changed": 0, "files_unmodified": 0}
-    warnings = [f"{i['key']}: {i['note']}" for i in plan if i["note"]]
+    warnings = own + [f"{i['key']}: {i['note']}" for i in plan if i["note"]]
     for n, item in enumerate(plan, 1):
         step = f"{label} {n}/{len(plan)} ({item['key']})" if len(plan) > 1 else f"{label} ({item['key']})"
         while True:  # runs again when the upload limit changes halfway (day/night)
