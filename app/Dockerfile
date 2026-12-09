@@ -1,6 +1,6 @@
-# version : 0.11
+# version : 0.12
 # created by : JK and CF
-# last edited : 08/12/2026
+# last edited : 09/12/2026
 # Name : bro-backup (Dockerfile)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -24,11 +24,7 @@ RUN apk add --no-cache ca-certificates tzdata && \
              RESTIC_SHA=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
              RS_SHA=822e3d7211077305ec358a8c6548ef46307ae53f71bc6a4a6da72ac53e35e007; \
              DP_SHA=c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445 ;; \
-      arm64) RA=arm64; DA=aarch64; \
-             RESTIC_SHA=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef; \
-             RS_SHA=1ed250ee1cc6229ca0d22085616292233d9714d4820bf5e4c37e1b29fc4de8ea; \
-             DP_SHA=15d9a084538dddc92149716ea1f12af1b3911de2c312609b8eea2a732310f2ba ;; \
-      *) echo "Architecture ${TARGETARCH} not supported"; exit 1 ;; \
+      *) echo "BRO Backup runs on x86-64 (amd64) only, not on ${TARGETARCH}"; exit 1 ;; \
     esac; \
     cd /tmp; \
     wget -q -O restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${RA}.bz2"; \

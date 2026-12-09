@@ -51,11 +51,12 @@
 <main>
   <h1>Install BRO Backup</h1>
   <p class="lead">Encrypted off-site backups to a friend's NAS, and his to yours. Pick your system below. This page builds the exact steps for you; nothing leaves your browser.</p>
+  <p class="muted">BRO Backup runs on x86-64 (Intel or AMD) only. ARM models, such as the Synology DS223 or the j series, are not supported.</p>
 
   <div class="tabs" role="tablist">
     <button role="tab" id="tab-truenas" aria-selected="true" aria-controls="p-truenas">TrueNAS SCALE<small>24.10 or newer</small></button>
-    <button role="tab" id="tab-synology" aria-selected="false" aria-controls="p-synology">Synology<small>DSM 7.2 or newer</small></button>
-    <button role="tab" id="tab-docker" aria-selected="false" aria-controls="p-docker">Other<small>any Docker host</small></button>
+    <button role="tab" id="tab-synology" aria-selected="false" aria-controls="p-synology">Synology<small>DSM 7.2 or newer, Intel or AMD</small></button>
+    <button role="tab" id="tab-docker" aria-selected="false" aria-controls="p-docker">Other<small>any x86-64 Docker host</small></button>
   </div>
 
   <!-- TrueNAS -->

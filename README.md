@@ -22,6 +22,8 @@ The [`lab`](lab/) folder runs two bros and a mail catcher on one computer with D
 
 **The easy way:** open the [setup page](https://j-kest.github.io/bro-backup/). It builds the exact steps for TrueNAS SCALE, Synology or any Docker host.
 
+BRO Backup needs an x86-64 NAS (Intel or AMD). ARM models, such as the Synology DS223 or the j series, are not supported: they are too light for encrypting and sending backups while the NAS keeps doing its own work.
+
 ### TrueNAS SCALE 24.10 or newer: the installer
 
 Open **System → Shell** and run:
@@ -537,7 +539,7 @@ BRO Backup is free software under the **GNU Affero General Public License v3.0 o
 ## For maintainers
 
 1. Push to GitHub. If the repository is not `j-kest/bro-backup`, update it in `install-*.yaml`, `install/truenas-install.py`, `install/restore-from-disk.ps1`, `docs/index.html`, `UPDATE_REPO` in `app/bro/updates.py` and `SOURCE_URL` in `app/bro/core.py`.
-2. Publish a GitHub release with a new tag such as `v1.3.0` (the update check reads the latest release; `1.3.0` without the v works too). The workflow runs the tests, then builds `ghcr.io/<org>/bro-backup:1.1` for amd64 and arm64.
+2. Publish a GitHub release with a new tag such as `v1.3.0` (the update check reads the latest release; `1.3.0` without the v works too). The workflow runs the tests, then builds `ghcr.io/<org>/bro-backup:1.1` for amd64 (x86-64 only).
 3. Make the package public (Packages → bro-backup → Package settings).
    The workflows pin every action by commit SHA (Dependabot proposes updates), and the Dockerfile pins restic, rest-server and dumbpipe by SHA256.
 4. Enable GitHub Pages from the `docs` folder for the setup page.
