@@ -1,6 +1,6 @@
-# version : 1.8.3
+# version : 1.9.0
 # created by : JK and CF
-# last edited : 08/12/2026
+# last edited : 09/12/2026
 # Name : bro-backup (bro/core.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -25,7 +25,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.8.3"
+VERSION = "1.9.0"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -170,6 +170,7 @@ logging.getLogger().addHandler(log_ring)
 state_lock = threading.RLock()
 job_locks = {}
 activity = {}          # dest_id -> current action (sending)
+progress = {}          # dest_id -> how far a running backup is over all its folders: {pct, text}
 recv_activity = {}     # user -> current action (receiving, e.g. import)
 receive_stats = {}     # user -> {"usage", "last_seen", "snapshots"}
 my_tickets = {}        # "data"/"pair" -> this NAS's ticket

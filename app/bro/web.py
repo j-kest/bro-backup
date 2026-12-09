@@ -1,6 +1,6 @@
-# version : 1.7.0
+# version : 1.7.1
 # created by : JK and CF
-# last edited : 05/12/2026
+# last edited : 09/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -84,6 +84,7 @@ from .core import (
     notification_channels,
     notify,
     now,
+    progress,
     receive_stats,
     recv_activity,
     redact_text,
@@ -258,7 +259,21 @@ def live_json():
     st = load_state()
     inc = incoming.status(list(st["receivers"]))
     return jsonify(incoming={u: dict(v, text=incoming_text(v)) for u, v in inc.items()},
-                   activity={d["id"]: activity.get(d["id"]) or "" for d in st["destinations"]})
+                   activity={d["id"]: activity.get(d["id"]) or "" for d in st["destinations"]},
+                   progress={d["id"]: progress.get(d["id"]) for d in st["destinations"] if progress.get(d["id"])})
+
+
+def first_progress(d):
+    """How far a first backup (or the first backup of new folders) got, when it is not running: restic
+    starts again from the beginning each time, the overview shows the furthest point it reached."""
+    kind = backup.first_backup_kind(d)
+    fp = d.get("first_progress") or {}
+    if not kind or fp.get("key") != backup.sources_key(d=d) or not fp.get("total"):
+        return None
+    pct = min(100, int((fp.get("done") or 0) * 100 / fp["total"]))
+    what = "First backup" if kind == "first" else "The new folders"
+    return {"pct": pct, "text": f"{what}: {pct}% done ({human_bytes(fp.get('done'))} of "
+                                f"{human_bytes(fp['total'])}). The next backup continues from there."}
 
 
 def incoming_text(v):
@@ -450,7 +465,8 @@ def index():
     dests = st["destinations"]
     root, external = nas.seed_root()
     return render_template("index.html", dests=dests, receivers=receivers, activity=activity, paths=conn_paths,
-                           s=st["settings"], pending=pending,
+                           s=st["settings"], pending=pending, progress=progress,
+                           first={d["id"]: first_progress(d) for d in dests},
                            problems=[d for d in dests if d.get("last_error") or d.get("mode") == "seed_error"
                                      or (d.get("restore_test") and not d["restore_test"].get("ok"))
                                      or (d.get("full_check") and not d["full_check"].get("ok"))

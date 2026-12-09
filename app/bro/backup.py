@@ -1,11 +1,12 @@
-# version : 1.6.1
+# version : 1.7.0
 # created by : JK and CF
-# last edited : 08/12/2026
+# last edited : 09/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
 """restic: backing up, seeding and restoring."""
 
+import collections
 import datetime
 import json
 import os
@@ -56,6 +57,7 @@ from .core import (
     notify,
     now,
     parse,
+    progress,
     settings,
     slug,
     update_dest,
@@ -335,6 +337,112 @@ def backup_plan(d=None):
     return plan
 
 
+def net_sent(path="/proc/net/dev"):
+    """Bytes this container has sent so far, loopback left out. The container has a network of its own, so
+    during a backup nearly all of it is what goes to the bro. None when it cannot be read."""
+    try:
+        with open(path) as f:
+            lines = f.readlines()[2:]
+        return sum(int(data.split()[8]) for name, data in (ln.split(":", 1) for ln in lines) if name.strip() != "lo")
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def first_backup_kind(d):
+    """'first' before the first successful backup, 'new' while other folders go out for the first time, else None."""
+    if not d.get("last_ok"):
+        return "first"
+    if d.get("last_sources_key") not in (None, sources_key(d=d)):
+        return "new"
+    return None
+
+
+class Progress:
+    """How far a backup is over all its folders, for the overview. restic only reports the folder it is on,
+    so the folders still to come are estimated: their size at the last backup, or the measured total of the
+    folders (a first backup measures them for the space check). A first backup that runs over several nights
+    keeps the furthest point it reached, because restic starts each night from the beginning: it reads again
+    what the bro already has, quickly, and sends only what is missing."""
+    SAVE_EVERY = 60     # seconds between saving the furthest point of a first backup
+    SPEED_WINDOW = 60   # seconds the sending speed is averaged over
+    EVERY = 2           # seconds between two calculations (restic reports ten times a second)
+
+    def __init__(self, d, plan):
+        self.d, self.plan, self.item = d, plan, 1
+        self.key = sources_key(d=d)
+        self.kind = first_backup_kind(d)
+        self.known = {k: v for k, v in (d.get("folder_bytes") or {}).items() if isinstance(v, int)}
+        cached = sources_size.get(self.key) or measured().get(self.key)
+        self.measured = cached["bytes"] if cached else None
+        self.finished = 0
+        self.started = time.time()
+        self.sent = collections.deque()
+        self.last = self.saved = 0.0
+        prev = d.get("first_progress") or {}
+        self.best = prev if self.kind and prev.get("key") == self.key else {}
+        self.reached = None
+
+    def folder_done(self, item, summary):
+        processed = int((summary or {}).get("total_bytes_processed") or 0)
+        self.finished += processed
+        self.known[item["key"]] = processed
+
+    def speed(self, t):
+        b = net_sent()
+        if b is None:
+            return None
+        self.sent.append((t, b))
+        while self.sent and t - self.sent[0][0] > self.SPEED_WINDOW:
+            self.sent.popleft()
+        t0, b0 = self.sent[0]
+        return (b - b0) / (t - t0) if t - t0 >= 10 else None
+
+    def status(self, msg, t=None):
+        t = time.time() if t is None else t
+        if t - self.last < self.EVERY:
+            return
+        self.last = t
+        cur_total, cur_done = int(msg.get("total_bytes") or 0), int(msg.get("bytes_done") or 0)
+        later = [self.known.get(i["key"]) for i in self.plan[self.item:]]
+        if None not in later:
+            total = self.finished + cur_total + sum(later)
+        elif self.measured:
+            total = max(self.measured, self.finished + cur_total)
+        else:
+            total = None
+        done = self.finished + cur_done
+        if self.kind:  # the furthest point so far: tonight's run first races through what the bro already has
+            done = max(done, self.best.get("done") or 0)
+        pct = min(100, int(done * 100 / total)) if total else None
+        speed = self.speed(t)
+        eta = None
+        if total and self.kind and speed:
+            eta = max(0, total - done) / speed  # a first backup sends about everything it still has to read
+        elif total and not self.kind and done and pct and pct >= 2 and t - self.started >= 60:
+            eta = (t - self.started) * (total - done) / done
+        parts = [f"{pct}%" if pct is not None else None,
+                 f"{human_bytes(done)} of {human_bytes(total)}" if total else f"{human_bytes(done)} read",
+                 f"sending {human_bytes(speed)}/s" if speed and speed >= 1024 else None,
+                 f"about {human_secs(eta)} left" if eta else None]
+        progress[self.d["id"]] = {"pct": pct, "text": " · ".join(p for p in parts if p)}
+        if self.kind and total:
+            self.reached = {"key": self.key, "done": done, "total": total}
+            if t - self.saved >= self.SAVE_EVERY:
+                self.save()
+                self.saved = t
+
+    def save(self):
+        """Keep the sizes per folder for the next estimate, and the furthest point of a first backup."""
+        try:
+            fields = {"folder_bytes": {i["key"]: self.known[i["key"]] for i in self.plan if i["key"] in self.known}}
+            if self.reached and self.reached["done"] >= (self.best.get("done") or 0):
+                self.best = self.reached
+                fields["first_progress"] = dict(self.reached, at=iso(now()))
+            update_dest(self.d["id"], **fields)
+        except Exception as e:  # never lets a backup fail
+            log.info("Could not keep the backup progress (%s)", e)
+
+
 def restic_backup(d, label, repo_path=None, deadline=None, force=False):
     """Back up every selected folder with live progress in the UI. Returns (totals, warning, plan).
 
@@ -357,11 +465,21 @@ def restic_backup(d, label, repo_path=None, deadline=None, force=False):
     host = slug(s["name"])
     totals = {"data_added": 0, "total_bytes_processed": 0, "files_new": 0, "files_changed": 0, "files_unmodified": 0}
     warnings = own + [f"{i['key']}: {i['note']}" for i in plan if i["note"]]
+    track = Progress(d, plan)
+    try:
+        return _restic_backup_items(d, plan, label, totals, warnings, s, host, repo_path, deadline, force, track)
+    finally:
+        progress.pop(d["id"], None)
+        track.save()
+
+
+def _restic_backup_items(d, plan, label, totals, warnings, s, host, repo_path, deadline, force, track):
     for n, item in enumerate(plan, 1):
         step = f"{label} {n}/{len(plan)} ({item['key']})" if len(plan) > 1 else f"{label} ({item['key']})"
+        track.item = n
         while True:  # runs again when the upload limit changes halfway (day/night)
             rc, err, stop_reason, item_sum = _run_restic_item(d, item, step, totals, s, host, repo_path, deadline,
-                                                              force)
+                                                              force, on_status=track.status)
             if stop_reason != "limit":
                 break
             if not repo_path and bro_limit_change(d) and bro_limit_change(d) <= datetime.datetime.now().astimezone():
@@ -377,6 +495,7 @@ def restic_backup(d, label, repo_path=None, deadline=None, force=False):
         if rc == 3:
             warnings.append(f"{item['key']}: some files could not be read\n" + last_lines(err, 3))
         item["sum"] = item_sum
+        track.folder_done(item, item_sum)
         log.info("%s read from %s", item["key"], item["origin"])
     sources_info = []
     for i in plan:  # per folder what was read from where, and the counts the ransomware check needs
@@ -423,7 +542,7 @@ def estimate_added(d, plan=None, s=None):
     return total
 
 
-def _run_restic_item(d, item, step, totals, s, host, repo_path, deadline, force):
+def _run_restic_item(d, item, step, totals, s, host, repo_path, deadline, force, on_status=None):
     """One restic run for one folder. Returns (exit code, stderr, why it was stopped: None|window|limit|pause, summary)."""
     switch_at = None if repo_path else min((t for t in (next_limit_change(s), bro_limit_change(d)) if t), default=None)
     args = backup_args(d, item, s, host, repo_path, force)
@@ -463,9 +582,11 @@ def _run_restic_item(d, item, step, totals, s, host, repo_path, deadline, force)
             txt = f"{step}: {pct}%"
             if msg.get("total_bytes"):
                 txt += f" ({human_bytes(msg.get('bytes_done'))} of {human_bytes(msg['total_bytes'])})"
-            if msg.get("seconds_remaining"):
+            if msg.get("seconds_remaining") and not on_status:  # with on_status the bar shows the time for all folders
                 txt += f", about {human_secs(msg['seconds_remaining'])} left"
             activity[d["id"]] = txt
+            if on_status:
+                on_status(msg)
         elif msg.get("message_type") == "summary":
             summary = msg
             for k in totals:
@@ -780,7 +901,7 @@ def run_backup(dest_id, scheduled=False):
                     fail_notified=None, no_room=None,
                     last_added=summary.get("data_added"), last_files={k: summary.get(k) for k in
                                                                       ("files_new", "files_changed", "files_unmodified")},
-                    last_processed=summary.get("total_bytes_processed"))
+                    last_processed=summary.get("total_bytes_processed"), first_progress=None)
         log.info("Backup to %s succeeded", d["name"])
         record_history(dest_id, {"at": iso(now()), "added": summary.get("data_added") or 0,
                                  "processed": summary.get("total_bytes_processed") or 0,
@@ -811,6 +932,7 @@ def run_backup(dest_id, scheduled=False):
         notify_failure(dest_id, str(e))
     finally:
         activity.pop(dest_id, None)
+        progress.pop(dest_id, None)
         lock.release()
 
 

@@ -5,7 +5,7 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange. Because everyone deserves to have an offsite backup.
 
-> **v1.8.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
+> **v1.9.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
 
 ## How it works
 
@@ -148,6 +148,16 @@ It costs no extra space while the files exist (a kept file is a second name for 
 ## A speed limit for your bros
 
 Under **Settings → Schedule**, "Bros may send to me at most" sets how fast each bro may send to you, with another value at night if you like (same night hours as your own limit). Your bro's NAS asks for it before every backup and keeps to the lowest of his own limit and yours; it also holds for what he fetches from you (a restore or a check), because that is your upload. His NAS applies it: a bro on a version before 1.1 does not follow it yet, and Settings tells you who.
+
+## Following a backup
+
+While a backup runs, the overview shows one bar over all folders: how much is done of the total, how fast it is
+sending to your bro and about how long it still takes. Below it is the folder it is on. The total comes from the
+size of each folder at the last backup; for a first backup, from measuring your folders. A first backup that
+takes several nights keeps the furthest point it reached ("First backup: 54% done"), because restic starts
+from the beginning each night: it quickly reads again what your bro already has, and sends only what is
+missing. The bar shows what restic has read and prepared; the last few minutes before a stop can be sent again
+the next night.
 
 ## Pausing backups
 

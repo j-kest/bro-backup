@@ -119,7 +119,10 @@
       <td>
         {% if d.mode == 'revoked' %}<span class="err">Stopped by {{ d.name }}</span> · {{ d.revoked_at|ltime }}
           <br><span class="muted">{{ d.name }} no longer stores your backups. Remove this bro with × and pair with someone else.</span>
-        {% elif activity.get(d.id) %}<span class="warn" data-activity="{{ d.id }}">{{ activity[d.id] }}…</span>
+        {% elif activity.get(d.id) %}{% set pr = progress.get(d.id) %}
+          <progress class="run" max="100" data-progress="{{ d.id }}" aria-label="Backup progress"{% if pr and pr.pct is not none %} value="{{ pr.pct }}"{% endif %}{% if not pr %} hidden{% endif %}></progress>
+          <span class="progress-text" data-progress-text="{{ d.id }}"{% if not pr %} hidden{% endif %}>{{ pr.text if pr else '' }}<br></span>
+          <span class="warn" data-activity="{{ d.id }}">{{ activity[d.id] }}…</span>
         {% elif d.mode == 'hold' %}<span class="warn">Paused after recovery</span><br>
           <span class="muted">Restore your files first. Only resume backups once your NAS is complete again, otherwise you create empty versions.</span>
         {% elif d.mode == 'seed_ready' %}
@@ -134,6 +137,9 @@
           {% if d.seed_imported %}<br><span class="muted">started via disk on {{ d.seed_imported|ltime }}</span>{% endif %}
           {% if d.last_warning %}<pre class="warn">{{ d.last_warning }}</pre>{% endif %}
         {% else %}<span class="muted">No backup yet</span>{% endif %}
+        {% if first.get(d.id) and not activity.get(d.id) and d.mode != 'revoked' %}
+          <progress class="run" max="100" value="{{ first[d.id].pct }}" aria-label="First backup progress"></progress>
+          <span class="muted">{{ first[d.id].text }}</span>{% endif %}
         {% if d.restore_test %}<br>{% if d.restore_test.ok %}<span class="muted">restore test {{ d.restore_test.at|ltime }}: <span class="ok">OK</span>, {{ d.restore_test.files }} file(s) verified{% if d.restore_test.compared %}, {{ d.restore_test.identical }} identical to the original{% endif %}</span>
           {% else %}<span class="err">restore test {{ d.restore_test.at|ltime }} failed: {{ d.restore_test.error|friendly }}</span>
           <details><summary>details</summary><pre class="muted">{{ d.restore_test.error }}</pre></details>{% endif %}{% endif %}
@@ -359,7 +365,7 @@
 </section>
 <script nonce="{{ csp_nonce() }}">
   (function () {  // refresh what comes in and what runs, without reloading the page
-    var els = document.querySelectorAll("[data-incoming], [data-activity]");
+    var els = document.querySelectorAll("[data-incoming], [data-activity], [data-progress]");
     if (!els.length) return;
     function tick() {
       fetch("{{ url_for('live_json') }}", { credentials: "same-origin" }).then(function (r) {
@@ -370,6 +376,16 @@
           document.querySelectorAll("[data-incoming]").forEach(function (el) {
             var v = j.incoming[el.getAttribute("data-incoming")];
             el.textContent = v ? v.text : ""; el.hidden = !(v && v.text);
+          });
+          document.querySelectorAll("[data-progress]").forEach(function (el) {
+            var v = (j.progress || {})[el.getAttribute("data-progress")];
+            el.hidden = !v;
+            if (v && v.pct !== null && v.pct !== undefined) { el.value = v.pct; } else { el.removeAttribute("value"); }
+          });
+          document.querySelectorAll("[data-progress-text]").forEach(function (el) {
+            var v = (j.progress || {})[el.getAttribute("data-progress-text")];
+            el.hidden = !v;
+            if (v) { el.textContent = v.text; el.appendChild(document.createElement("br")); }
           });
           document.querySelectorAll("[data-activity]").forEach(function (el) {
             var t = j.activity[el.getAttribute("data-activity")];

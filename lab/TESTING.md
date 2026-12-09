@@ -245,6 +245,10 @@ diagnostics bundle (Logs page) of both bros and send it along.
   stays at the bottom of the screen. Change something on one tab, switch tab and save: both are kept. The to-do
   "Set up ntfy or email" on the overview opens the Notifications tab, "No recovery code" the System tab. After
   saving, the same tab opens again. On a phone the tabs scroll sideways.
+- [ ] **68. Progress bar.** Start a backup of several folders: the overview shows one bar over all folders with
+  "x% · done of total · sending ... · about ... left", and the folder it is on below it. The bar does not jump back
+  to 0 at the next folder. Stop a first backup halfway (pause): the overview shows "First backup: x% done", and
+  the next run starts its bar from there instead of 0.
 
 ### Help
 
