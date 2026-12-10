@@ -1,6 +1,6 @@
-# version : 1.8.0
+# version : 1.9.0
 # created by : JK and CF
-# last edited : 04/12/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/updates.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -31,6 +31,7 @@ API_URL = os.environ.get("UPDATE_URL", f"https://api.github.com/repos/{REPO}/rel
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 CHECK_SECONDS = 24 * 3600
 RETRY_SECONDS = 3600
+NOW_SECONDS = 60           # "Check now" asks GitHub at most once a minute (GitHub allows 60 questions an hour)
 TAG_RE = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 UPDATE_FLAG = os.path.join(DATA_DIR, "update-requested")   # the NAS installs the update when this exists
 BUSY_FLAG = os.path.join(DATA_DIR, "update-busy")          # ... unless this was touched in the last 12 hours
@@ -95,6 +96,20 @@ def check(force=False):
     u = st.get("update") or {}
     if not force and not _due(u):
         return u
+    return _ask_github()
+
+
+def check_now():
+    """The Check now button: also when the daily check is off, since you ask for it yourself. Within a minute
+    of the last good answer that answer is used again. Returns the update info."""
+    u = info()
+    t = parse(u.get("checked_at"))
+    if t and not u.get("error") and (now() - t).total_seconds() < NOW_SECONDS:
+        return u
+    return _ask_github()
+
+
+def _ask_github():
     try:
         latest, url = fetch()
         fields = {"checked_at": iso(now()), "latest": latest, "url": url, "error": None}

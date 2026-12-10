@@ -103,3 +103,51 @@ class Updates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckNow(unittest.TestCase):
+    """The Check now button under Settings, System, Updates."""
+
+    def setUp(self):
+        from test_security import WebBase
+        _env.reset()
+        self.web = WebBase("run")
+        self.web.setUp()
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(updates, "notify", lambda title, msg, priority=None: None).start()
+        self.web.login()
+
+    def press(self):
+        c = self.web.c
+        return c.post("/update/check", data={"csrf": self.web.csrf("/settings")},
+                      follow_redirects=True).get_data(as_text=True)
+
+    def test_newer_version_found(self):
+        with mock.patch("urllib.request.urlopen", return_value=answer("v99.0.0")) as get:
+            page = self.press()
+        self.assertEqual(get.call_count, 1)
+        self.assertIn("BRO Backup 99.0.0 is available", page)
+        self.assertIn("Newest version: 99.0.0", page)
+
+    def test_already_newest_and_once_a_minute(self):
+        with mock.patch("urllib.request.urlopen", return_value=answer("v" + core.VERSION)) as get:
+            self.assertIn(f"This NAS runs the newest version ({core.VERSION})", self.press())
+            self.press()
+        self.assertEqual(get.call_count, 1)  # the second press within a minute uses the first answer
+
+    def test_works_with_the_daily_check_off_and_shows_dismissed_again(self):
+        with core.mutate() as st:
+            st["settings"]["update_check"] = False
+            st["update"] = {"latest": "99.0.0", "dismissed": "99.0.0", "checked_at": "2020-01-01T00:00:00+00:00"}
+        with mock.patch("urllib.request.urlopen", return_value=answer("v99.0.0")):
+            self.assertIn("is available", self.press())
+        self.assertNotIn("dismissed", core.load_state()["update"])
+
+    def test_github_unreachable(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("no route to host")):
+            page = self.press()
+        self.assertIn("Could not check for a new version: no route to host", page)
+        self.assertIn("The last check failed", page)
+
+    def test_needs_the_form_token(self):
+        self.assertEqual(self.web.c.post("/update/check").status_code, 400)

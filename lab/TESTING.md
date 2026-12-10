@@ -249,6 +249,9 @@ diagnostics bundle (Logs page) of both bros and send it along.
   "x% · done of total · sending ... · about ... left", and the folder it is on below it. The bar does not jump back
   to 0 at the next folder. Stop a first backup halfway (pause): the overview shows "First backup: x% done", and
   the next run starts its bar from there instead of 0.
+- [ ] **69. Check now.** Settings, System, Updates shows the version this NAS runs and the newest one with the time
+  of the check. Check now answers "This NAS runs the newest version" or "BRO Backup x is available"; with the
+  network cable out it says the check failed. It also works with the daily check turned off.
 
 ### Help
 

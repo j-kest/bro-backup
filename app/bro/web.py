@@ -1,6 +1,6 @@
 # version : 1.7.1
 # created by : JK and CF
-# last edited : 09/12/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -525,6 +525,23 @@ def update_install():
     flash("Asked. Within 15 minutes the NAS fetches the new version and restarts BRO Backup, as soon as no "
           "backup runs. This page is away for about a minute then.", "ok")
     return redirect(url_for("index"))
+
+
+@app.post("/update/check")
+def update_check_now():
+    """Settings, System, Updates: ask GitHub right away instead of waiting for the daily check."""
+    u = updates.check_now()
+    if u.get("error"):
+        flash(f"Could not check for a new version: {u['error']}", "err")
+    elif updates.newer(u.get("latest")):
+        with mutate() as st:  # asked for it yourself: show it on the overview, also when hidden before
+            st.setdefault("update", {}).pop("dismissed", None)
+        flash(f"BRO Backup {u['latest']} is available (this NAS runs {VERSION}). "
+              + ("Install it with Install update on the overview." if updates.updater() else
+                 f"What changed and how to update: {u.get('url') or updates.RELEASES_URL}"), "ok")
+    else:
+        flash(f"This NAS runs the newest version ({VERSION}).", "ok")
+    return redirect(url_for("settings_page") + "#system")
 
 
 @app.post("/update/dismiss")
@@ -1227,7 +1244,7 @@ def settings_page():
             flash(f"Not saved: {e}", "err")
         return redirect(url_for("settings_page"))
     st = load_state()
-    return render_template("settings.html", updater=updates.updater(), updaters=updates.UPDATERS, s=st["settings"], folders=nas.list_folders(), ub=urbackup.status(st),
+    return render_template("settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=st["settings"], folders=nas.list_folders(), ub=urbackup.status(st),
                            lan_addrs=lan.configured(st["settings"]),
                            kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
                            excluded=nas.find_self_in_nas(), presets=RETENTION_PRESETS, plan=backup.backup_plan(),
