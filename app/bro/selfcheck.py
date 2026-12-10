@@ -1,11 +1,12 @@
-# version : 1.6.1
+# version : 1.6.2
 # created by : JK and CF
-# last edited : 28/11/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
 """Self-check, logs, diagnostics bundle and emergency key export."""
 
+import copy
 import datetime
 import io
 import json
@@ -502,15 +503,30 @@ def selfcheck_json():
 
 @web.app.post("/notify-test")
 def notify_test():
-    s = settings()
-    if not notification_channels(s):
-        flash("Set up ntfy or email first, and save.", "err")
-        return redirect(url_for("settings_page"))
-    res = notify("BRO Backup test", f"This is a test notification from {s['name'] or 'BRO Backup'}. "
-                 "If you read this, notifications work.", priority="default")
-    for ch, err in res.items():
-        flash(f"{ch}: sent." if not err else f"{ch}: failed ({err})", "err" if err else "ok")
-    return redirect(url_for("settings_page"))
+    """Sends a test with what is filled in on the page, saved or not, and shows the page again as filled in:
+    a failed test never costs the typing. A saved password or secret is not sent to a server that was changed
+    on the page (as when saving), and nothing is saved."""
+    f = request.form
+    before = settings()
+    s = copy.deepcopy(before)
+    problems = web._read_settings_form(s, f) if f.get("ntfy_url") is not None else []
+    if problems:
+        flash(f"Test not sent: {problems[0]}", "err")
+    else:
+        dropped = web._drop_moved_secrets(before, s, f)
+        if not notification_channels(s):
+            flash("Set up ntfy or email first.", "err")
+        else:
+            res = notify("BRO Backup test", f"This is a test notification from {s['name'] or 'BRO Backup'}. "
+                         "If you read this, notifications work.", priority="default", s=s)
+            for ch, err in res.items():
+                flash(f"{ch}: sent." if not err else f"{ch}: failed ({err})", "err" if err else "ok")
+            if dropped:
+                flash(f"The saved {' and '.join(dropped)} was not used, because the server changed: type it in.",
+                      "err")
+        if s != before:
+            flash("These settings are not saved yet: Save keeps them.", "ok")
+    return web._render_settings(s, typed=web._typed_secrets(f))
 
 
 @web.app.get("/logs")

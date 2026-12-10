@@ -1,4 +1,4 @@
-# version : 1.7.1
+# version : 1.7.2
 # created by : JK and CF
 # last edited : 10/12/2026
 # Name : bro-backup (bro/web.py)
@@ -6,6 +6,7 @@
 # Copyright (C) 2026 the BRO Backup authors
 """The web UI."""
 
+import copy
 import datetime
 import json
 import os
@@ -15,7 +16,8 @@ import subprocess
 import threading
 import time
 
-from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask import (Flask, Response, abort, flash, g, jsonify, make_response, redirect, render_template, request, session,
+                   url_for)
 
 from . import (
     alarm,
@@ -1066,12 +1068,20 @@ def dest_repair(dest_id):
 
 @app.post("/report-now")
 def report_now():
+    """Sends the report with the saved settings: it holds the state of your backups, so it never goes to an
+    address that was only typed in. The page comes back as filled in, so nothing typed is lost."""
     if not notification_channels(settings()):
         flash("Set up ntfy or email first, and save.", "err")
     else:
         for ch, err in reports.send_report().items():
             flash(f"Report via {ch}: sent." if not err else f"Report via {ch}: failed ({err})", "err" if err else "ok")
-    return redirect(url_for("settings_page"))
+    if request.form.get("ntfy_url") is None:
+        return redirect(url_for("settings_page"))
+    s = copy.deepcopy(settings())
+    _read_settings_form(s, request.form)
+    if s != settings():
+        flash("These settings are not saved yet: the report used the saved ones. Save keeps them.", "ok")
+    return _render_settings(s, typed=_typed_secrets(request.form))
 
 
 @app.post("/dest/<dest_id>/restore-test")
@@ -1165,91 +1175,15 @@ def settings_page():
         f = request.form
         lan_before = lan.configured()
         pw_ok = bool(f.get("current_pw")) and _current_pw_ok()  # before taking the state lock
+        draft = None
         try:
             with mutate() as st:
                 s = st["settings"]
                 before = dict(s)
-                s["sources"] = nas.clean_sources(f.getlist("src"))
-                s["backup_hour"] = min(23, max(0, int(f.get("backup_hour", 2))))
-                s["retention"] = f.get("retention") if f.get("retention") in RETENTION_PRESETS else "standard"
-                s["limit_upload_kib"] = round(max(0, float(f.get("limit_mbit", 0) or 0)) * 1e6 / 8 / 1024)  # restic wants KiB/s
-                night = f.get("limit_night_mbit", "").strip()
-                s["limit_night_kib"] = round(max(0, float(night)) * 1e6 / 8 / 1024) if night else -1
-                s["recv_limit_kib"] = round(max(0, float(f.get("recv_limit_mbit", 0) or 0)) * 1e6 / 8 / 1024)
-                rnight = f.get("recv_limit_night_mbit", "").strip()
-                s["recv_limit_night_kib"] = round(max(0, float(rnight)) * 1e6 / 8 / 1024) if rnight else -1
-                if "keep_deleted_days" in f:
-                    s["keep_deleted_days"] = min(kept.MAX_DAYS, max(0, int(f.get("keep_deleted_days") or 0)))
-                s["night_start"] = min(23, max(0, int(f.get("night_start", 22))))
-                s["night_end"] = min(23, max(0, int(f.get("night_end", 7))))
-                s["ntfy_url"] = f.get("ntfy_url", "").strip()
-                s["ntfy_token"] = f.get("ntfy_token", "").strip() or s["ntfy_token"]
-                if s["ntfy_token"] and s["ntfy_url"] and not s["ntfy_url"].lower().startswith("https://"):
-                    raise ValueError("an ntfy token is only sent to an https:// address: without https it goes over "
-                                     "the network as plain text")
-                s["append_only"] = f.get("append_only") == "1"
-                s["alert_hours"] = min(ALERT_HOURS_MAX, max(24, int(f.get("alert_hours", 72))))
-                s["default_quota_gib"] = max(1, int(f.get("default_quota_gib", 500)))
-                s["use_zfs_snapshots"] = f.get("use_zfs_snapshots") == "1"
-                s["snapshot_max_age_h"] = min(24 * 14, max(1, int(f.get("snapshot_max_age_h", 26))))
-                s["restore_test"] = f.get("restore_test") == "1"
-                s["ransomware_watch"] = f.get("ransomware_watch") == "1"
-                end = int(f.get("backup_end_hour", -1))
-                s["backup_end_hour"] = end if 0 <= end <= 23 and end != s["backup_hour"] else -1
-                s["backups_one_by_one"] = f.get("backups_one_by_one") == "1"
-                s["smtp_host"] = f.get("smtp_host", "").strip()
-                s["smtp_port"] = min(65535, max(1, int(f.get("smtp_port") or 587)))
-                s["smtp_security"] = f.get("smtp_security") if f.get("smtp_security") in SMTP_SECURITY else "starttls"
-                s["smtp_user"] = f.get("smtp_user", "").strip()
-                if f.get("smtp_password_clear") == "1":
-                    s["smtp_password"] = ""
-                else:
-                    s["smtp_password"] = f.get("smtp_password", "") or s["smtp_password"]
-                if s["smtp_security"] == "none" and s["smtp_user"]:
-                    raise ValueError("a mail login needs STARTTLS or SSL/TLS: without it the password goes over the "
-                                     "network as plain text")
-                s["mail_method"] = "m365" if f.get("mail_method") == "m365" else "smtp"
-                for k in ("m365_tenant", "m365_client_id", "m365_sender"):
-                    s[k] = f.get(k, s.get(k, "")).strip()
-                if f.get("m365_secret_clear") == "1":
-                    s["m365_secret"] = ""
-                else:
-                    s["m365_secret"] = f.get("m365_secret", "").strip() or s["m365_secret"]
-                exp = f.get("m365_secret_expires", s.get("m365_secret_expires", "")).strip()
-                if exp and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp):
-                    raise ValueError("the expiry date of the client secret must be a date")
-                s["m365_secret_expires"] = exp
-                if s["mail_method"] == "m365":
-                    problem = m365.check_fields(s["m365_tenant"], s["m365_client_id"], s["m365_sender"])
-                    if problem:
-                        raise ValueError(problem)
-                s["mail_from"] = f.get("mail_from", "").strip()
-                s["mail_to"] = f.get("mail_to", "").strip()
-                s["exclude_defaults"] = f.get("exclude_defaults") == "1"
-                s["exclude_nextcloud_previews"] = f.get("exclude_nextcloud_previews") == "1"
-                pats = [x.strip() for x in f.get("excludes", "").splitlines() if x.strip()]
-                if len(pats) > 200 or any(len(x) > 300 for x in pats):
-                    raise ValueError("Too many or too long exclusion patterns")
-                s["excludes"] = pats
-                s["exclude_larger_gb"] = max(0.0, float(f.get("exclude_larger_gb") or 0))
-                rd = int(f.get("report_day", 0))
-                s["report_day"] = rd if -1 <= rd <= 6 else 0
-                if f.get("page_width") in PAGE_WIDTHS:
-                    s["page_width"] = f["page_width"]
-                s["alert_receivers"] = f.get("alert_receivers") == "1"
-                s["update_check"] = f.get("update_check") == "1"
-                s["auto_update"] = f.get("auto_update") == "1"
-                if "lan_addrs" in f:
-                    good, bad = lan.parse_addrs(f.get("lan_addrs"))
-                    if bad:
-                        raise ValueError("not a usable address on your network: " + ", ".join(bad[:3]))
-                    if good != lan.configured(s):
-                        s["lan_addrs"] = good  # until then the address the installer passed in stays in use
-                nas_root = os.path.realpath(NAS_DIR) + os.sep
-                s["sqlite_dbs"] = sorted({p for p in f.getlist("sqlite_db")
-                                          if os.path.realpath(p).startswith(nas_root) and os.path.isfile(p)})
-                if s["mail_to"] and not re.fullmatch(r"[^@\s,]+@[^@\s,]+(\s*,\s*[^@\s,]+@[^@\s,]+)*", s["mail_to"]):
-                    raise ValueError("The email address to send to does not look right")
+                draft = s
+                problems = _read_settings_form(s, f)
+                if problems:
+                    raise ValueError(problems[0])
                 dropped = _drop_moved_secrets(before, s, f)
                 changed = [k for k in SENSITIVE_SETTINGS if s.get(k) != before.get(k)] + _narrowed(before, s)
                 if changed and not pw_ok:
@@ -1264,17 +1198,135 @@ def settings_page():
                 threading.Thread(target=peers.keep_in_touch, daemon=True).start()
         except ValueError as e:
             flash(f"Not saved: {e}", "err")
+            # show the form again as it was filled in, instead of the saved settings: nothing typed is lost
+            return _render_settings(draft, typed=_typed_secrets(f)), 400
         return redirect(url_for("settings_page"))
+    return _render_settings()
+
+
+TYPED_SECRETS = ("smtp_password", "ntfy_token", "m365_secret")
+
+
+def _typed_secrets(f):
+    """Secrets typed in a form that was not saved: shown again in their fields so they need no second typing.
+    Only what was just typed in this request, never a saved secret."""
+    return {k: f.get(k, "") for k in TYPED_SECRETS if f.get(k)}
+
+
+def _read_settings_form(s, f):
+    """Reads the Settings form into s (the settings dict). Returns what is wrong, in order; reads every field
+    also when an earlier one is wrong, so a form shown again keeps everything that was filled in."""
+    problems = []
+    try:
+        _read_settings_fields(s, f, problems)
+    except (TypeError, ValueError) as e:  # a number field with text in it
+        problems.append(f"a field holds something that is not a number ({e})")
+    return problems
+
+
+def _read_settings_fields(s, f, problems):
+    s["sources"] = nas.clean_sources(f.getlist("src"))
+    s["backup_hour"] = min(23, max(0, int(f.get("backup_hour", 2))))
+    s["retention"] = f.get("retention") if f.get("retention") in RETENTION_PRESETS else "standard"
+    s["limit_upload_kib"] = round(max(0, float(f.get("limit_mbit", 0) or 0)) * 1e6 / 8 / 1024)  # restic wants KiB/s
+    night = f.get("limit_night_mbit", "").strip()
+    s["limit_night_kib"] = round(max(0, float(night)) * 1e6 / 8 / 1024) if night else -1
+    s["recv_limit_kib"] = round(max(0, float(f.get("recv_limit_mbit", 0) or 0)) * 1e6 / 8 / 1024)
+    rnight = f.get("recv_limit_night_mbit", "").strip()
+    s["recv_limit_night_kib"] = round(max(0, float(rnight)) * 1e6 / 8 / 1024) if rnight else -1
+    if "keep_deleted_days" in f:
+        s["keep_deleted_days"] = min(kept.MAX_DAYS, max(0, int(f.get("keep_deleted_days") or 0)))
+    s["night_start"] = min(23, max(0, int(f.get("night_start", 22))))
+    s["night_end"] = min(23, max(0, int(f.get("night_end", 7))))
+    s["ntfy_url"] = f.get("ntfy_url", "").strip()
+    s["ntfy_token"] = f.get("ntfy_token", "").strip() or s["ntfy_token"]
+    if s["ntfy_token"] and s["ntfy_url"] and not s["ntfy_url"].lower().startswith("https://"):
+        problems.append("an ntfy token is only sent to an https:// address: without https it goes over "
+                         "the network as plain text")
+    s["append_only"] = f.get("append_only") == "1"
+    s["alert_hours"] = min(ALERT_HOURS_MAX, max(24, int(f.get("alert_hours", 72))))
+    s["default_quota_gib"] = max(1, int(f.get("default_quota_gib", 500)))
+    s["use_zfs_snapshots"] = f.get("use_zfs_snapshots") == "1"
+    s["snapshot_max_age_h"] = min(24 * 14, max(1, int(f.get("snapshot_max_age_h", 26))))
+    s["restore_test"] = f.get("restore_test") == "1"
+    s["ransomware_watch"] = f.get("ransomware_watch") == "1"
+    end = int(f.get("backup_end_hour", -1))
+    s["backup_end_hour"] = end if 0 <= end <= 23 and end != s["backup_hour"] else -1
+    s["backups_one_by_one"] = f.get("backups_one_by_one") == "1"
+    s["smtp_host"] = f.get("smtp_host", "").strip()
+    s["smtp_port"] = min(65535, max(1, int(f.get("smtp_port") or 587)))
+    s["smtp_security"] = f.get("smtp_security") if f.get("smtp_security") in SMTP_SECURITY else "starttls"
+    s["smtp_user"] = f.get("smtp_user", "").strip()
+    if f.get("smtp_password_clear") == "1":
+        s["smtp_password"] = ""
+    else:
+        s["smtp_password"] = f.get("smtp_password", "") or s["smtp_password"]
+    if s["smtp_security"] == "none" and s["smtp_user"]:
+        problems.append("a mail login needs STARTTLS or SSL/TLS: without it the password goes over the "
+                         "network as plain text")
+    s["mail_method"] = "m365" if f.get("mail_method") == "m365" else "smtp"
+    for k in ("m365_tenant", "m365_client_id", "m365_sender"):
+        s[k] = f.get(k, s.get(k, "")).strip()
+    if f.get("m365_secret_clear") == "1":
+        s["m365_secret"] = ""
+    else:
+        s["m365_secret"] = f.get("m365_secret", "").strip() or s["m365_secret"]
+    exp = f.get("m365_secret_expires", s.get("m365_secret_expires", "")).strip()
+    if exp and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp):
+        problems.append("the expiry date of the client secret must be a date")
+    s["m365_secret_expires"] = exp
+    if s["mail_method"] == "m365":
+        problem = m365.check_fields(s["m365_tenant"], s["m365_client_id"], s["m365_sender"])
+        if problem:
+            problems.append(problem)
+    s["mail_from"] = f.get("mail_from", "").strip()
+    s["mail_to"] = f.get("mail_to", "").strip()
+    s["exclude_defaults"] = f.get("exclude_defaults") == "1"
+    s["exclude_nextcloud_previews"] = f.get("exclude_nextcloud_previews") == "1"
+    pats = [x.strip() for x in f.get("excludes", "").splitlines() if x.strip()]
+    if len(pats) > 200 or any(len(x) > 300 for x in pats):
+        problems.append("Too many or too long exclusion patterns")
+    s["excludes"] = pats
+    s["exclude_larger_gb"] = max(0.0, float(f.get("exclude_larger_gb") or 0))
+    rd = int(f.get("report_day", 0))
+    s["report_day"] = rd if -1 <= rd <= 6 else 0
+    if f.get("page_width") in PAGE_WIDTHS:
+        s["page_width"] = f["page_width"]
+    s["alert_receivers"] = f.get("alert_receivers") == "1"
+    s["update_check"] = f.get("update_check") == "1"
+    s["auto_update"] = f.get("auto_update") == "1"
+    if "lan_addrs" in f:
+        good, bad = lan.parse_addrs(f.get("lan_addrs"))
+        if bad:
+            problems.append("not a usable address on your network: " + ", ".join(bad[:3]))
+        if good != lan.configured(s):
+            s["lan_addrs"] = good  # until then the address the installer passed in stays in use
+    nas_root = os.path.realpath(NAS_DIR) + os.sep
+    s["sqlite_dbs"] = sorted({p for p in f.getlist("sqlite_db")
+                              if os.path.realpath(p).startswith(nas_root) and os.path.isfile(p)})
+    if s["mail_to"] and not re.fullmatch(r"[^@\s,]+@[^@\s,]+(\s*,\s*[^@\s,]+@[^@\s,]+)*", s["mail_to"]):
+        problems.append("The email address to send to does not look right")
+
+
+def _render_settings(draft=None, typed=None):
+    """The Settings page. With draft: a form that was not saved, shown again as filled in."""
     st = load_state()
-    return render_template("settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=st["settings"], folders=nas.list_folders(), ub=urbackup.status(st),
-                           lan_addrs=lan.configured(st["settings"]),
-                           kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
-                           excluded=nas.find_self_in_nas(), presets=RETENTION_PRESETS, plan=backup.backup_plan(),
-                           rc=st["recovery"], dests=st["destinations"], default_excludes=DEFAULT_EXCLUDES,
-                           weekdays=WEEKDAYS, db_scan=st.get("db_scan") or {}, dump_results=st.get("dump_results") or {},
-                           nextcloud=_nextcloud(st), nextcloud_parts=nextcloud.PARTS,
-                           db_choices=sorted(set(st["settings"].get("sqlite_dbs") or []) |
-                                             {x["path"] for x in (st.get("db_scan") or {}).get("sqlite", [])}))
+    s = draft if draft is not None else st["settings"]
+    resp = make_response(render_template(
+        "settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=s,
+        saved=st["settings"],  # what is stored: for "set" and "Remove the saved ...", not what was just typed
+        typed=typed or {}, unsaved=draft is not None, folders=nas.list_folders(), ub=urbackup.status(st),
+        lan_addrs=lan.configured(s),
+        kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
+        excluded=nas.find_self_in_nas(), presets=RETENTION_PRESETS, plan=backup.backup_plan(),
+        rc=st["recovery"], dests=st["destinations"], default_excludes=DEFAULT_EXCLUDES,
+        weekdays=WEEKDAYS, db_scan=st.get("db_scan") or {}, dump_results=st.get("dump_results") or {},
+        nextcloud=_nextcloud(st), nextcloud_parts=nextcloud.PARTS,
+        db_choices=sorted(set(s.get("sqlite_dbs") or []) |
+                          {x["path"] for x in (st.get("db_scan") or {}).get("sqlite", [])})))
+    if typed:
+        resp.headers["Cache-Control"] = "no-store"  # the page holds a typed secret: never keep it in a cache
+    return resp
 
 
 def _nextcloud(st):

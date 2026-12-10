@@ -1,4 +1,4 @@
-# version : 1.10.0
+# version : 1.10.1
 # created by : JK and CF
 # last edited : 10/12/2026
 # Name : bro-backup (bro/core.py)
@@ -28,7 +28,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -612,10 +612,11 @@ def notification_channels(s):
     return out
 
 
-def notify(title, message, priority="high"):
-    """Sends to every channel that is set up. Returns {channel: None (sent) or error text}."""
+def notify(title, message, priority="high", s=None):
+    """Sends to every channel that is set up (in s: settings not saved yet, for a test). Returns {channel: None
+    (sent) or error text}."""
     log.warning("%s: %s", title, message)
-    s = settings()
+    s = s or settings()
     result = {}
     for ch in notification_channels(s):
         try:

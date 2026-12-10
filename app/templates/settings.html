@@ -37,7 +37,7 @@
 <form method="post" action="{{ url_for('update_check_now') }}" id="check-update">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 </form>
-<form method="post" id="settings-form">
+<form method="post" action="{{ url_for('settings_page') }}" id="settings-form">
   <button class="default-submit" tabindex="-1" aria-hidden="true">Save</button>{# Enter in a field saves, not the first button below #}
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <section data-tab="folders" id="folders">
@@ -136,7 +136,7 @@
     <h2>Notifications</h2>
     <div class="grid">
       <label>ntfy URL (optional)<input type="text" name="ntfy_url" value="{{ s.ntfy_url }}" placeholder="https://ntfy.sh/my-secret-topic"></label>
-      <label>ntfy token (optional)<input type="password" name="ntfy_token" placeholder="{{ 'set' if s.ntfy_token else '' }}"></label>
+      <label>ntfy token (optional)<input type="password" name="ntfy_token" placeholder="{{ 'set' if saved.ntfy_token else '' }}" value="{{ typed.get('ntfy_token', '') }}"></label>
       <label>Notify when there was no backup for (hours)<input type="number" name="alert_hours" min="24" max="336" value="{{ s.alert_hours }}"></label>
     </div>
     <h2 style="margin-top:8px">Email (optional)</h2>
@@ -151,13 +151,13 @@
     <div class="grid" data-mail="m365">
       <label>Tenant ID or domain<input type="text" name="m365_tenant" value="{{ s.m365_tenant }}" placeholder="contoso.onmicrosoft.com" autocomplete="off"></label>
       <label>Application (client) ID<input type="text" name="m365_client_id" value="{{ s.m365_client_id }}" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></label>
-      <label>Client secret<input type="password" name="m365_secret" placeholder="{{ 'set' if s.m365_secret else '' }}" autocomplete="new-password"></label>
+      <label>Client secret<input type="password" name="m365_secret" placeholder="{{ 'set' if saved.m365_secret else '' }}" value="{{ typed.get('m365_secret', '') }}" autocomplete="new-password"></label>
       <label>Send from mailbox<input type="text" name="m365_sender" value="{{ s.m365_sender }}" placeholder="nas@example.com" autocomplete="off"></label>
       <label>Client secret expires on (optional)<input type="date" name="m365_secret_expires" value="{{ s.m365_secret_expires }}"></label>
     </div>
     <p class="muted" data-mail="m365">Make the app with <code>install/m365-mail-setup.ps1</code>: it may then send only as that one mailbox
       (a shared mailbox needs no license). With the expiry date filled in, you are warned 30 days before the secret stops working.</p>
-    {% if s.m365_secret %}<label class="check" data-mail="m365"><input type="checkbox" name="m365_secret_clear" value="1"> Remove the saved client secret</label>{% endif %}
+    {% if saved.m365_secret %}<label class="check" data-mail="m365"><input type="checkbox" name="m365_secret_clear" value="1"> Remove the saved client secret</label>{% endif %}
     <div class="grid" data-mail="smtp">
       <label>Mail server (SMTP)<input type="text" name="smtp_host" value="{{ s.smtp_host }}" placeholder="smtp.example.com"></label>
       <label>Port<input type="number" name="smtp_port" min="1" max="65535" value="{{ s.smtp_port }}"></label>
@@ -168,7 +168,7 @@
           <option value="none" {{ 'selected' if s.smtp_security == 'none' }}>None (only on your own network, without a login)</option>
         </select></label>
       <label>User name (optional)<input type="text" name="smtp_user" value="{{ s.smtp_user }}" autocomplete="off"></label>
-      <label>Password<input type="password" name="smtp_password" placeholder="{{ 'set' if s.smtp_password else '' }}" autocomplete="new-password"></label>
+      <label>Password<input type="password" name="smtp_password" placeholder="{{ 'set' if saved.smtp_password else '' }}" value="{{ typed.get('smtp_password', '') }}" autocomplete="new-password"></label>
       <label>From address (optional)<input type="text" name="mail_from" value="{{ s.mail_from }}" placeholder="nas@example.com"></label>
     </div>
     <div class="grid">
@@ -178,10 +178,10 @@
     </div>
     <label class="check"><input type="checkbox" name="alert_receivers" value="1" {{ 'checked' if s.alert_receivers }}>
       Also notify me when a bro that backs up to me sends nothing for that long</label>
-    {% if s.smtp_password %}<label class="check" data-mail="smtp"><input type="checkbox" name="smtp_password_clear" value="1"> Remove the saved mail password</label>{% endif %}
+    {% if saved.smtp_password %}<label class="check" data-mail="smtp"><input type="checkbox" name="smtp_password_clear" value="1"> Remove the saved mail password</label>{% endif %}
     <p><button class="ghost" formaction="{{ url_for('notify_test') }}" formmethod="post">Send a test notification</button>
       <button class="ghost" formaction="{{ url_for('report_now') }}" formmethod="post">Send the weekly report now</button>
-      <span class="muted">Uses the saved settings: save first.</span></p>
+      <span class="muted">The test uses what is filled in here, saved or not. The report uses the saved settings.</span></p>
   </section>
   <section data-tab="bros" id="bros">
     <h2>Space for bros</h2>

@@ -259,6 +259,9 @@ diagnostics bundle (Logs page) of both bros and send it along.
   overview shows Start anyway. Click it: the backup starts, and the bro's NAS stops it at its quota.
 - [ ] **72. Sent after compression.** After a backup of documents the overview shows "new data: x, sent after
   compression: y" with y smaller than x. History shows both columns.
+- [ ] **73. Nothing typed is lost.** Fill in mail settings, click Send a test notification with a wrong server:
+  it fails and every field, the password too, is still filled in. Click Save without your current password:
+  "Not saved" and the fields are still filled in. Type the password and Save: saved.
 
 ### Help
 
