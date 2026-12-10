@@ -56,7 +56,7 @@
   <table>
     <tr><th>What</th><th>Size</th><th>Estimated time</th></tr>
     <tr><td>First backup of your selected folders</td><td>{{ r.src_bytes|bytes }}</td><td><strong>{{ r.first_s|duration if r.first_s else '-' }}</strong></td></tr>
-    {% if r.daily_s %}<tr><td>A nightly backup, like the last one</td><td>{{ d.last_added|bytes }}</td><td>{{ r.daily_s|duration }}</td></tr>{% endif %}
+    {% if r.daily_s %}<tr><td>A nightly backup, like the last one</td><td>{{ (d.get('last_sent') if d.get('last_sent') is not none else d.last_added)|bytes }}</td><td>{{ r.daily_s|duration }}</td></tr>{% endif %}
     <tr><td>Restoring everything from {{ d.name }}</td><td>{{ r.restore_bytes|bytes }}</td><td>{{ r.restore_s|duration if r.restore_s else '-' }}</td></tr>
   </table>
   <p class="muted">Estimates at the measured speed. The first backup is usually faster than shown, because restic compresses and skips duplicate data. Speeds change during the day.</p>

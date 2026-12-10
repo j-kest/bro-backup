@@ -1,6 +1,6 @@
-# version : 1.5.1
+# version : 1.6.0
 # created by : JK and CF
-# last edited : 23/11/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/stats.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -176,12 +176,19 @@ def paths(d, days=30):
     return counts, len(hist)
 
 
+def sent_of(h):
+    """What a backup sent over the network: restic's size after compression ("sent", since 1.10). Older
+    entries only know the size before compression ("added")."""
+    v = h.get("sent")
+    return (h.get("added") or 0) if v is None else v
+
+
 def speeds(d):
     """Average upload speed per backup (bits per second), for backups that sent enough to measure."""
     out = []
     for h in d.get("history") or []:
-        if (h.get("seconds") or 0) >= 30 and (h.get("added") or 0) >= 50 * 1024 * 1024:
-            out.append({"at": h["at"], "bps": h["added"] * 8 / h["seconds"]})
+        if (h.get("seconds") or 0) >= 30 and sent_of(h) >= 50 * 1024 * 1024:
+            out.append({"at": h["at"], "bps": sent_of(h) * 8 / h["seconds"]})
     return out
 
 
@@ -220,7 +227,7 @@ def totals(st=None):
     month = now().astimezone().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     sent = 0
     for d in st["destinations"]:
-        sent += sum(h.get("added") or 0 for h in d.get("history") or [] if (parse(h.get("at")) or month) >= month)
+        sent += sum(sent_of(h) for h in d.get("history") or [] if (parse(h.get("at")) or month) >= month)
     received = 0
     for user, series in (st.get("recv_history") or {}).items():
         pts = [p for p in _pts(series) if p[0] >= month]

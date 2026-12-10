@@ -130,8 +130,11 @@
           <span class="muted">Copy <code>{{ d.seed_path.split('/')[-1] }}</code> to an external disk{% if not seed_external %} (it is now in your bro-backup folder, under <code>seed</code>){% endif %} and give it to {{ d.name }}. Once he has imported it, the backup continues over the internet by itself.</span>
         {% elif d.mode == 'seed_error' %}<span class="err">Seed failed</span><pre class="err">{{ d.seed_error }}</pre>
         {% elif d.last_error %}<span class="err">Failed</span><pre class="err">{{ d.last_error }}</pre>
+          {% if d.no_room %}<form method="post" action="{{ url_for('dest_start_anyway', dest_id=d.id) }}" class="inline"
+                data-confirm="The space needed is an estimate. Start anyway? If the backup does not fit, {{ d.name }}'s NAS stops it when it goes over the space he gave you, after sending what fits.">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Start anyway</button></form>{% endif %}
         {% elif d.last_ok %}<span class="ok">OK</span> · {{ d.last_ok|ltime }}
-          <br><span class="muted">new data sent: {{ d.last_added|bytes }}</span>
+          <br><span class="muted">{% if d.get('last_sent') is not none and d.last_added %}new data: {{ d.last_added|bytes }}, sent after compression: {{ d.last_sent|bytes }}{% else %}new data sent: {{ d.last_added|bytes }}{% endif %}</span>
           {% if d.last_sources %}{% set z = d.last_sources|selectattr('origin', 'ne', 'live')|list|length %}
           <br><span class="muted">{{ z }} of {{ d.last_sources|length }} folder(s) from a ZFS snapshot</span>{% endif %}
           {% if d.seed_imported %}<br><span class="muted">started via disk on {{ d.seed_imported|ltime }}</span>{% endif %}

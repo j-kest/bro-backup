@@ -8,6 +8,8 @@
 
 import base64
 import datetime
+import fnmatch
+import functools
 import hashlib
 import json
 import logging
@@ -16,6 +18,7 @@ import re
 import secrets
 import shutil
 import smtplib
+import stat
 import urllib.parse
 import ssl
 import threading
@@ -279,26 +282,120 @@ def dir_size(path):
     return total
 
 
-def tree_size(root, record=None, depth=0):
+CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"  # what restic's --exclude-caches looks for
+
+
+def exclude_patterns(s=None):
+    """The patterns a backup leaves out (restic --exclude), from the settings."""
+    s = s or settings()
+    pats = (DEFAULT_EXCLUDES if s.get("exclude_defaults", True) else []) + list(s.get("excludes") or [])
+    if s.get("exclude_nextcloud_previews", True):
+        from .nextcloud import PREVIEW_EXCLUDE  # thumbnails: Nextcloud makes them again, and they churn
+        pats.append(PREVIEW_EXCLUDE)
+    return pats
+
+
+@functools.lru_cache(maxsize=512)
+def _glob(part):
+    return re.compile(fnmatch.translate(part.replace("[^", "[!")))
+
+
+def _match(pat, comps):
+    """restic's rule for one pattern: the parts match the path parts one by one, "**" matches any number of
+    parts, and "*" or "?" never match a "/"."""
+    if not pat:
+        return not comps
+    if pat[0] == "**":
+        return any(_match(pat[1:], comps[i:]) for i in range(len(comps) + 1))
+    return bool(comps) and bool(_glob(pat[0]).fullmatch(comps[0])) and _match(pat[1:], comps[1:])
+
+
+class Skips:
+    """What a backup leaves out, so a measured size is what restic will read: the exclude patterns (a pattern
+    with a leading "/" from the root of the path, any other one at any depth, as restic does), folders with a
+    CACHEDIR.TAG, files over the size limit, and a file with several hard links only once."""
+
+    def __init__(self, patterns=(), larger_than=0, caches=True):
+        self.rooted, self.loose = [], []
+        for p in patterns:
+            p = (p or "").strip()
+            if not p or p.startswith("!"):  # restic's "not this": rare, so measured as if included
+                continue
+            parts = [x for x in p.split("/") if x]
+            (self.rooted if p.startswith("/") else self.loose).append(parts)
+        self.larger_than = larger_than
+        self.caches = caches
+        self.seen = set()
+
+    @classmethod
+    def from_settings(cls, s=None):
+        s = s or settings()
+        gb = float(s.get("exclude_larger_gb") or 0)
+        return cls(exclude_patterns(s), int(gb * 1024) * 1024 * 1024 if gb > 0 else 0)
+
+    def signature(self):
+        """Changes when the rules change, so a size measured under other rules is not used."""
+        return hashlib.sha256(json.dumps([self.rooted, self.loose, self.larger_than, self.caches]).encode()
+                              ).hexdigest()[:16]
+
+    def path(self, path):
+        comps = [c for c in path.split(os.sep) if c]
+        if any(_match(p, comps) for p in self.rooted):
+            return True
+        for p in self.loose:
+            if "**" in p:
+                if _match(["**"] + p, comps):
+                    return True
+            elif len(p) <= len(comps) and _match(p, comps[-len(p):]):
+                return True
+        return False
+
+    def cache_dir(self, cur, files):
+        if not self.caches or "CACHEDIR.TAG" not in files:
+            return False
+        try:
+            with open(os.path.join(cur, "CACHEDIR.TAG"), "rb") as f:
+                return f.read(len(CACHEDIR_SIGNATURE)) == CACHEDIR_SIGNATURE
+        except OSError:
+            return False
+
+    def file_size(self, path, st):
+        """The bytes this file adds to a backup: 0 when left out or already counted through another hard link."""
+        if self.larger_than and st.st_size > self.larger_than:
+            return 0
+        if st.st_nlink > 1 and stat.S_ISREG(st.st_mode):
+            key = (st.st_dev, st.st_ino)
+            if key in self.seen:
+                return 0
+            self.seen.add(key)
+        return st.st_size
+
+
+def tree_size(root, record=None, depth=0, skips=None):
     """What a backup of root would read: the size of its files, without folders a backup skips (our own data
-    folder, a seed, anything holding DATA_MARKER) and without ZFS's .zfs snapshot folder. With `record`, also
-    fills record[folder] with the size of every folder up to `depth` levels below root (one walk for a whole tree)."""
+    folder, a seed, anything holding DATA_MARKER), without ZFS's .zfs snapshot folder, and with `skips`
+    (Skips) without what restic leaves out. With `record`, also fills record[folder] with the size of every
+    folder up to `depth` levels below root (one walk for a whole tree)."""
     root = os.path.normpath(root)
     base = root.count(os.sep)
     sizes = {}
     for cur, dirs, files in os.walk(root):
-        if DATA_MARKER in files or SEED_MARKER in files:
+        if DATA_MARKER in files or SEED_MARKER in files or (skips and skips.cache_dir(cur, files)):
             dirs[:] = []
             continue
-        dirs[:] = [d for d in dirs if d != ".zfs"]
+        dirs[:] = [d for d in dirs if d != ".zfs" and not (skips and skips.path(os.path.join(cur, d)))]
         level = cur.count(os.sep) - base
         bucket = cur if level <= depth else os.sep.join(cur.split(os.sep)[:base + depth + 1])
         n = 0
         for fn in files:
+            p = os.path.join(cur, fn)
+            if skips and skips.path(p):
+                continue
             try:
-                n += os.lstat(os.path.join(cur, fn)).st_size
+                st = os.lstat(p)
             except OSError:
-                pass
+                continue
+            n += skips.file_size(p, st) if skips else st.st_size
         sizes[bucket] = sizes.get(bucket, 0) + n
         if level < depth:  # folders skipped below still show, as 0
             for d in dirs:

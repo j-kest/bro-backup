@@ -1,6 +1,6 @@
-# version : 1.7.0
+# version : 1.8.0
 # created by : JK and CF
-# last edited : 09/12/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 
-from . import alarm, checks, dumps, nas, nextcloud, procs
+from . import alarm, checks, dumps, nas, procs
 from .core import (
     dest_sources,
     version_or_none,
@@ -27,7 +27,7 @@ from .core import (
     tag_dec,
     CONFIG_DIR,
     DATA_MARKER,
-    DEFAULT_EXCLUDES,
+    Skips,
     GIB,
     NAS_DIR,
     PAUSED_MODES,
@@ -42,6 +42,7 @@ from .core import (
     conn_paths,
     dest_ports,
     dir_size,
+    exclude_patterns,
     tree_size,
     sources_size,
     get_dest,
@@ -103,11 +104,8 @@ def scrub(d, text):
 
 def exclude_args(s=None):
     s = s or settings()
-    pats = (DEFAULT_EXCLUDES if s.get("exclude_defaults", True) else []) + list(s.get("excludes") or [])
-    if s.get("exclude_nextcloud_previews", True):
-        pats.append(nextcloud.PREVIEW_EXCLUDE)  # thumbnails: Nextcloud makes them again, and they churn
     out = []
-    for pat in pats:
+    for pat in exclude_patterns(s):  # the same list Skips uses to measure the folders
         out += ["--exclude", pat]
     gb = float(s.get("exclude_larger_gb") or 0)
     if gb > 0:
@@ -463,7 +461,8 @@ def restic_backup(d, label, repo_path=None, deadline=None, force=False):
         raise JobError("No folders selected to back up (Settings)" if d.get("sources") is None else
                        f"No folders chosen for {d['name']} (Folders, next to him on the overview)")
     host = slug(s["name"])
-    totals = {"data_added": 0, "total_bytes_processed": 0, "files_new": 0, "files_changed": 0, "files_unmodified": 0}
+    totals = {"data_added": 0, "data_added_packed": 0, "total_bytes_processed": 0, "files_new": 0,
+              "files_changed": 0, "files_unmodified": 0}
     warnings = own + [f"{i['key']}: {i['note']}" for i in plan if i["note"]]
     track = Progress(d, plan)
     try:
@@ -677,16 +676,19 @@ def sources_bytes(s=None, d=None):
     only needs an estimate, and folders rarely change much in a week."""
     s = s or settings()
     key = sources_key(s, d)
+    skips = Skips.from_settings(s)
+    rules = skips.signature()  # other exclusions since the last measurement: measure again
     for cached in (sources_size.get(key), measured().get(key)):
-        if cached and time.time() - cached["at"] < SIZE_FRESH:
-            sources_size[key] = {"bytes": cached["bytes"], "at": cached["at"]}
+        if cached and time.time() - cached["at"] < SIZE_FRESH and cached.get("rules") == rules:
+            sources_size[key] = dict(cached)
             return cached["bytes"]
-    total = sum(tree_size(p) for p in dest_sources(d, s) if os.path.isdir(p))
+    # one Skips for all folders: a file with hard links in two chosen folders is stored once
+    total = sum(tree_size(p, skips=skips) for p in dest_sources(d, s) if os.path.isdir(p))
     t = time.time()
-    sources_size[key] = {"bytes": total, "at": t}
+    sources_size[key] = {"bytes": total, "at": t, "rules": rules}
     with mutate() as st:
         m = {k: v for k, v in _measured(st).items() if t - v["at"] < SIZE_FRESH}
-        m[key] = {"bytes": total, "at": t}
+        m[key] = {"bytes": total, "at": t, "rules": rules}
         st["sources_measured"] = m
     return total
 
@@ -715,6 +717,8 @@ def check_fits(d, info):
     q = info.get("quota_gib") if isinstance(info, dict) else None  # None: the bro was not reachable, check later
     if not q:
         return
+    if (d.get("fit_override") or {}).get("key") == sources_key(d=d):
+        return  # Start anyway: the bro still stops a backup that goes over his quota, this only skips the estimate
     stored = info.get("usage") or 0
     free = max(0, q * GIB - stored)
     name = d["name"]
@@ -735,7 +739,8 @@ def check_fits(d, info):
             raise NoRoom(f"Not started: your folders hold {human_bytes(total)}{held}, and {name} gave you {q} GiB "
                            f"({human_bytes(free)} free). That cannot fit. Ask {name} for more space (ask for more), "
                            "choose fewer folders in Settings"
-                           + (", or send the first backup on a disk." if first else "."))
+                           + (", or send the first backup on a disk." if first else ".")
+                           + " The size is an estimate: Start anyway lets the backup try.")
     else:
         biggest = max((int(h.get("added") or 0) for h in (d.get("history") or [])[-30:]), default=0)
         if free > max(3 * biggest, ROOMY):
@@ -747,7 +752,8 @@ def check_fits(d, info):
         raise NoRoom(f"Not started: this backup would add {human_bytes(need)} at {name}, and only "
                        f"{human_bytes(free)} of the {q} GiB he gave you is free. Nothing was sent. Ask {name} for "
                        "more space (ask for more), leave large new files out in Settings, or keep fewer old "
-                       "versions (Settings, Keep old versions).")
+                       "versions (Settings, Keep old versions). The size is an estimate: Start anyway lets the "
+                       "backup try.")
     if need is not None:
         log.info("Space at %s is getting short: this backup adds %s, %s is free", name, human_bytes(need),
                  human_bytes(free))
@@ -898,12 +904,14 @@ def run_backup(dest_id, scheduled=False):
         if d.get("fail_notified"):
             notify(f"BRO Backup to {d['name']} works again", "The last backup succeeded.", priority="default")
         update_dest(dest_id, last_ok=iso(now()), last_error=None, last_warning=warning, pause_stop=None, last_sources_key=sources_key(d=get_dest(dest_id)), fit_ok=None,
-                    fail_notified=None, no_room=None,
-                    last_added=summary.get("data_added"), last_files={k: summary.get(k) for k in
+                    fail_notified=None, no_room=None, fit_override=None,
+                    last_added=summary.get("data_added"), last_sent=summary.get("data_added_packed"),
+                    last_files={k: summary.get(k) for k in
                                                                       ("files_new", "files_changed", "files_unmodified")},
                     last_processed=summary.get("total_bytes_processed"), first_progress=None)
         log.info("Backup to %s succeeded", d["name"])
         record_history(dest_id, {"at": iso(now()), "added": summary.get("data_added") or 0,
+                                 "sent": summary.get("data_added_packed") or 0,
                                  "processed": summary.get("total_bytes_processed") or 0,
                                  "seconds": round(time.time() - started),
                                  "files_new": summary.get("files_new") or 0,

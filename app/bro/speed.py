@@ -1,6 +1,6 @@
-# version : 1.5.0
+# version : 1.6.0
 # created by : JK and CF
-# last edited : 21/11/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/speed.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -35,6 +35,12 @@ DOWNLOAD_GRACE = 15  # seconds a bro may send longer than asked before we stop r
 
 
 # ---------------------------------------------------------------- speed test
+def _last_sent(d):
+    """What the last backup sent over the network (after compression), or before 1.10 its size before it."""
+    v = d.get("last_sent")
+    return (d.get("last_added") or 0) if v is None else v
+
+
 def basic_auth(d):
     return "Basic " + base64.b64encode(f"{d['user']}:{d['password']}".encode()).decode()
 
@@ -156,7 +162,7 @@ def run_speedtest(dest_id):
         result = {"at": iso(now()), "up_bps": up, "down_bps": down, "eff_up_bps": eff_up,
                   "limited": bool(lim and lim < up), "path": path[0], "path_detail": path[1],
                   "src_bytes": src, "first_s": src * 8 / eff_up if eff_up else None,
-                  "daily_s": (d.get("last_added") or 0) * 8 / eff_up if eff_up and d.get("last_added") else None,
+                  "daily_s": (_last_sent(d) * 8 / eff_up) if eff_up and _last_sent(d) else None,
                   "restore_bytes": remote, "restore_s": remote * 8 / down if down else None}
         update_dest(dest_id, speed=result)
         log.info("Speed test to %s: up %.1f Mbit/s, down %.1f Mbit/s, path %s",

@@ -99,7 +99,10 @@ class DestFolders(WebBase):
         with core.mutate() as st:
             st["sources_measured"] = {"key": key, "bytes": 77, "at": time.time()}
         core.sources_size.clear()
-        self.assertEqual(backup.sources_bytes(), 77)
+        self.assertEqual(backup.measured()[key]["bytes"], 77)
+        # measured without the exclusions (before 1.10): measured once more, now the way restic reads
+        self.assertNotEqual(backup.sources_bytes(), 77)
+        self.assertEqual(backup.measured()[key]["rules"], core.Skips.from_settings().signature())
 
 
 class NoAllGoodDuringAlarm(WebBase):

@@ -810,6 +810,28 @@ def dest_run(dest_id):
     return redirect(url_for("index"))
 
 
+@app.post("/dest/<dest_id>/start-anyway")
+def dest_start_anyway(dest_id):
+    """The space check said no, but it is an estimate: start anyway. The bro keeps watching his own quota and
+    stops the backup when it goes over (receiving.QUOTA_MARGIN), so the worst case is wasted bandwidth."""
+    d = get_dest(dest_id)
+    if not d or not d.get("no_room"):
+        abort(404)
+    if backups_paused():
+        flash("Backups are paused. Resume them first (at the top of the overview).", "err")
+        return redirect(url_for("index"))
+    lock = job_locks.get(dest_id)
+    if lock and lock.locked():
+        flash(f"Busy right now: {activity.get(dest_id) or 'another job for this bro'}.", "err")
+        return redirect(url_for("index"))
+    update_dest(dest_id, fit_override={"key": backup.sources_key(d=d), "at": iso(now())})
+    log.warning("Space check skipped for %s (Start anyway) from %s", d["name"], request.remote_addr)
+    threading.Thread(target=backup.run_backup, args=(dest_id,), daemon=True).start()
+    flash(f"Backup started without the space check. If it does not fit, {d['name']}'s NAS stops it when "
+          "it goes over the space he gave you.", "ok")
+    return redirect(url_for("index"))
+
+
 @app.post("/dest/<dest_id>/seed")
 def dest_seed(dest_id):
     """A seed stops backups over the internet to this bro until he imports the disk: password (and code)."""
@@ -1308,12 +1330,12 @@ def dest_history(dest_id):
     if not d:
         abort(404)
     hist = d.get("history") or []
-    recent = hist[-60:]
-    graphs = [("Data sent per backup", charts.bars(recent, "added", human_bytes, "Data sent per backup")),
+    recent = [dict(e, sent=stats.sent_of(e)) for e in hist[-60:]]
+    graphs = [("Data sent per backup", charts.bars(recent, "sent", human_bytes, "Data sent per backup")),
               (f"Space used at {d['name']}", charts.line(hist, "usage", human_bytes, f"Space used at {d['name']}")),
               ("Duration per backup", charts.bars(recent, "seconds", charts.duration_fmt, "Duration per backup")),
               ("Upload speed per backup", charts.line(stats.speeds(d), "bps", charts.mbit_fmt, "Upload speed per backup"))]
-    total_sent = sum(e.get("added") or 0 for e in hist)
+    total_sent = sum(stats.sent_of(e) for e in hist)
     return render_template("history.html", d=d, hist=hist, graphs=graphs, total_sent=total_sent)
 
 @app.get("/stats")

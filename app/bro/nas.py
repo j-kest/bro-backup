@@ -1,6 +1,6 @@
-# version : 1.4.0
+# version : 1.5.0
 # created by : JK and CF
-# last edited : 19/11/2026
+# last edited : 10/12/2026
 # Name : bro-backup (bro/nas.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -24,6 +24,7 @@ from .core import (
     SEED_MARKER,
     SEED_MOUNT,
     SKIP_DIRS,
+    Skips,
     dir_size,
     human_bytes,
     iso,
@@ -146,7 +147,8 @@ def children(path):
 # ---------------------------------------------------------------- folder sizes for the picker
 SIZE_TTL = 6 * 3600   # a size is shown for this long before it is measured again
 SIZE_DEPTH = 3        # one walk also gives the size of the folders this many levels below
-_sizes = {}           # real path -> (bytes, measured at)
+_sizes = {}           # real path -> (bytes, measured at, signature of the exclusions it was measured with)
+_rules = [None]       # the signature of the exclusions now: other exclusions in Settings, measure again
 _todo = []            # real paths waiting to be measured, in the order they were asked for
 _size_lock = threading.Lock()
 _size_worker = []     # while a worker runs: [True, the folder it is measuring]
@@ -154,7 +156,7 @@ _size_worker = []     # while a worker runs: [True, the folder it is measuring]
 
 def _fresh(real):
     hit = _sizes.get(real)
-    return hit if hit and time.time() - hit[1] < SIZE_TTL else None
+    return hit if hit and time.time() - hit[1] < SIZE_TTL and hit[2] == _rules[0] else None
 
 
 def folder_sizes(paths):
@@ -162,7 +164,9 @@ def folder_sizes(paths):
     whether some are still being measured. Unknown folders are measured one by one in the background: a big
     pool takes a while to walk, and one walk at a time keeps the NAS responsive."""
     known, waiting = {}, False
+    rules = Skips.from_settings().signature()
     with _size_lock:
+        _rules[0] = rules
         for p in paths:
             real = inside_nas(p)
             if not real:
@@ -194,15 +198,16 @@ def _measure_all():
                     continue
                 _size_worker[1:] = [real]
             found = {}
+            skips = Skips.from_settings()
             try:
-                tree_size(real, found, SIZE_DEPTH)
+                tree_size(real, found, SIZE_DEPTH, skips=skips)
             except Exception as e:  # never leave the picker waiting forever
                 log.info("Could not measure %s: %s", real, e)
                 found = {real: 0}
-            t = time.time()
+            t, rules = time.time(), skips.signature()
             with _size_lock:
                 for k, v in found.items():
-                    _sizes[k] = (v, t)
+                    _sizes[k] = (v, t, rules)
                 if len(_sizes) > 20000:  # a huge tree: keep the most recent
                     for k in sorted(_sizes, key=lambda k: _sizes[k][1])[:len(_sizes) - 20000]:
                         _sizes.pop(k)

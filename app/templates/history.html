@@ -15,9 +15,9 @@
 <section>
   <details><summary>All backups as a table</summary>
   <table>
-    <tr><th>When</th><th>Sent</th><th class="hide-sm">Read</th><th class="hide-sm">New / changed files</th><th>Duration</th></tr>
+    <tr><th>When</th><th>Sent</th><th class="hide-sm">New data</th><th class="hide-sm">Read</th><th class="hide-sm">New / changed files</th><th>Duration</th></tr>
     {% for e in hist|reverse %}
-    <tr><td>{{ e.at|ltime }}</td><td>{{ (e.added or 0)|bytes }}</td><td class="hide-sm">{{ (e.processed or 0)|bytes }}</td>
+    <tr><td>{{ e.at|ltime }}</td><td>{{ (e.get('sent') if e.get('sent') is not none else (e.added or 0))|bytes }}</td><td class="hide-sm">{{ (e.added or 0)|bytes }}</td><td class="hide-sm">{{ (e.processed or 0)|bytes }}</td>
         <td class="hide-sm">{{ e.files_new or 0 }} / {{ e.files_changed or 0 }}</td><td>{{ e.seconds|duration if e.seconds else '<1 s' }}</td></tr>
     {% endfor %}
   </table>

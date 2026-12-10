@@ -28,7 +28,7 @@ class Fits(unittest.TestCase):
                   mock.patch.object(alarm, "notify"), mock.patch.object(alarm, "inspect", return_value=([], [])),
                   mock.patch.object(backup, "restic", return_value=ok),
                   mock.patch.object(backup, "restic_backup", side_effect=lambda *a, **k: self.calls.append(1) or (
-                      {"data_added": 1, "total_bytes_processed": 1, "files_new": 0, "files_changed": 0,
+                      {"data_added": 1, "data_added_packed": 1, "total_bytes_processed": 1, "files_new": 0, "files_changed": 0,
                        "files_unmodified": 1}, None, [item("photos", 0, 0, 1, "s2")]))):
             p.start()
         self.addCleanup(mock.patch.stopall)
@@ -43,6 +43,21 @@ class Fits(unittest.TestCase):
         d = self.run_with(100, 869 * 1024 ** 2, int(763.5 * GIB))
         self.assertEqual(self.calls, [])
         self.assertIn("Not started: your folders hold 763.5 GiB, and Bob gave you 100 GiB", d["last_error"])
+
+    def test_start_anyway_skips_the_estimate_once(self):
+        d = self.run_with(100, 0, 763 * GIB)
+        self.assertTrue(d["no_room"])
+        self.assertIn("Start anyway lets the backup try", d["last_error"])
+        core.update_dest(self.d["id"], fit_override={"key": backup.sources_key(d=d)})
+        d = self.run_with(100, 0, 763 * GIB)
+        self.assertEqual(self.calls, [1])
+        self.assertTrue(d["last_ok"])
+        self.assertIsNone(d.get("fit_override"))  # gone after a good backup: the next change is checked again
+
+    def test_start_anyway_is_for_these_folders_only(self):
+        core.update_dest(self.d["id"], fit_override={"key": "other folders"})
+        self.run_with(100, 0, 763 * GIB)
+        self.assertEqual(self.calls, [])
 
     def test_fits_and_later_backups_are_not_measured(self):
         d = self.run_with(100, 0, 90 * GIB)

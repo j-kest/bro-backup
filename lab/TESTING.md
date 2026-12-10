@@ -252,6 +252,13 @@ diagnostics bundle (Logs page) of both bros and send it along.
 - [ ] **69. Check now.** Settings, System, Updates shows the version this NAS runs and the newest one with the time
   of the check. Check now answers "This NAS runs the newest version" or "BRO Backup x is available"; with the
   network cable out it says the check failed. It also works with the daily check turned off.
+- [ ] **70. Measuring like restic.** On a Synology share with "Make snapshot visible" on, or a full `#recycle`,
+  the size in the folder picker matches what File Station shows without those folders, not with them.
+  Change an exclusion in Settings: the sizes are measured again.
+- [ ] **71. Start anyway.** Give a bro a quota smaller than your folders: the backup does not start and the
+  overview shows Start anyway. Click it: the backup starts, and the bro's NAS stops it at its quota.
+- [ ] **72. Sent after compression.** After a backup of documents the overview shows "new data: x, sent after
+  compression: y" with y smaller than x. History shows both columns.
 
 ### Help
 
