@@ -61,6 +61,6 @@
     <li>You are logged out after {{ idle_min }} minutes without activity, and always after {{ max_h }} hours.</li>
     <li>The page cannot be shown inside another website, and every form is protected against requests from other sites.</li>
   </ul>
-  <p class="muted">BRO Backup serves this page over plain HTTP on your own network. Do not open port 8484 to the internet. For access from outside, use a VPN such as WireGuard or Tailscale.</p>
+  <p class="muted">BRO Backup serves this page over https (port {{ https_port }}) and plain http (port 8484) on your own network. Use https. Do not open either port to the internet. For access from outside, use a VPN such as WireGuard or Tailscale.</p>
 </section>
 {% endblock %}

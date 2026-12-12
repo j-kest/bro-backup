@@ -210,6 +210,19 @@
       <code>7841</code> and <code>7842</code> on the same numbers: add <code>"7841:7841/udp"</code> and
       <code>"7842:7842/udp"</code> under <code>ports</code>. Your bros get the new address right after you save.</p>
   </section>
+  <section data-tab="system" id="https">
+    <h2>HTTPS</h2>
+    {% if not https.on %}<p class="muted">Turned off (HTTPS_PORT=0 in the compose file).</p>
+    {% elif not https.running %}<p class="warn">{{ https.error or 'HTTPS is not running.' }}</p>
+    {% else %}
+    <p>{% if request.is_secure %}<span class="ok">This page is encrypted (https).</span>
+       {% else %}<span class="warn">This page is not encrypted (http).</span> Open it over https:
+       <a href="{{ https_link() }}">{{ https_link() }}</a>. That needs port {{ https.port }} in your compose file.{% endif %}</p>
+    <p>Certificate: {{ 'your own' if https.own else "made by the app" }}{% if https.until %}, valid until {{ https.until.strftime('%d/%m/%Y') }}{% endif %}.<br>
+      SHA-256 fingerprint: <code class="small">{{ https.fingerprint }}</code></p>
+    {% if not https.own %}<p class="muted">The first time, your browser warns that it does not know this certificate. Compare the fingerprint above with the one the browser shows (click the warning or the lock, then the certificate), and accept it only if they match. To use your own certificate instead (for example from TrueNAS or DSM), put it as <code>config/tls/own.crt</code> and its key as <code>config/tls/own.key</code> in the app's data folder and restart the app.</p>{% endif %}
+    {% endif %}
+  </section>
   <section data-tab="system" id="system">
     <h2>Updates</h2>
     <label class="check"><input type="checkbox" name="update_check" value="1" {{ 'checked' if s.update_check }}>

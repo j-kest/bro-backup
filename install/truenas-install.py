@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.3.0
+# version : 1.4.0
 # created by : JK and CF
-# last edited : 04/12/2026
+# last edited : 12/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -187,6 +187,7 @@ def nas_ips():
 
 SETUP_CODE = secrets.token_urlsafe(12)  # only the link with this code opens the first-run setup
 UPDATER = False  # the cron job below is set up: the app may show "Install update"
+HTTPS_PORT = 8443  # the port on the NAS for the https page; the next free one when 8443 is taken
 UPDATE_JOB = "BRO Backup: install requested updates"
 
 
@@ -213,7 +214,7 @@ def ensure_update_job(pool):
         ok(f"Cron job '{UPDATE_JOB}' added (every 15 minutes)")
 
 
-def compose(pool, nas_mounts, port, tz="UTC", lan_ips=()):
+def compose(pool, nas_mounts, port, tz="UTC", lan_ips=(), https_port=8443):
     vols = [f"      - /mnt/{pool}/{DATASET_NAME}:/data"]
     # rslave: ZFS mounts a snapshot on the host when it is first opened; without it that mount never
     # reaches the container and every snapshot looks empty there (seen on TrueNAS 25.10)
@@ -233,8 +234,10 @@ def compose(pool, nas_mounts, port, tz="UTC", lan_ips=()):
         f"      BRO_SETUP_CODE: \"{SETUP_CODE}\"",  # until the setup is done, only the link with this code opens it
         *(["      BRO_UPDATER: \"truenas-cron\""] if UPDATER else []),  # the cron job installs requested updates
         *([f"      BRO_LAN_ADDRS: \"{','.join(lan_ips[:4])}\""] if lan_ips else []),  # bros on your network: direct
+        *([f"      HTTPS_HOST_PORT: \"{https_port}\""] if https_port != 8443 else []),  # for the links in the app
         "    ports:",
         f"      - \"{port}:8484\"",
+        f"      - \"{https_port}:8443\"",  # the same page over https
         "      - \"7841:7841/udp\"",
         "      - \"7842:7842/udp\"",
         "    volumes:",
@@ -325,6 +328,9 @@ def main():
     while port_in_use(port) and not own_port(port):
         warn(f"Port {port} is already in use on this NAS.")
         port = ask_int("Choose another port", port + 6, 1024)
+    global HTTPS_PORT
+    while HTTPS_PORT in (port,) or (port_in_use(HTTPS_PORT) and not own_port(HTTPS_PORT)):
+        HTTPS_PORT += 1  # 8443 taken: the next free one, the app's links follow (HTTPS_HOST_PORT)
 
     global UPDATER
     UPDATER = ask_yes("Let the app ask this NAS to install a new version (an Install update button, or automatic)? "
@@ -412,10 +418,13 @@ def main():
         print("Dry run finished: nothing was changed. Run the same command without --dry-run to install.")
         return 0
     ips = nas_ips()
-    urls = [f"http://{ip}:{port}/setup?code={SETUP_CODE}" for ip in ips] or \
-        [f"http://<ip-of-your-nas>:{port}/setup?code={SETUP_CODE}"]
+    urls = [f"https://{ip}:{HTTPS_PORT}/setup?code={SETUP_CODE}" for ip in ips] or \
+        [f"https://<ip-of-your-nas>:{HTTPS_PORT}/setup?code={SETUP_CODE}"]
     ok("BRO Backup is installed.")
     print(f"\nOpen {BOLD}{urls[0]}{END} in your browser" + (f" (or {', '.join(urls[1:])})" if len(urls) > 1 else "") + ".")
+    print("Your browser warns once that it does not know the app's own certificate: that is expected. The app")
+    print("shows its fingerprint under Settings, System, HTTPS, and in its log (Apps, BRO Backup, Logs).")
+    print(f"Without https: http://<same address>:{port}/setup?code={SETUP_CODE}")
     print("Only this link opens the first setup, so nobody else on your network can set the password first.")
     print("The web page walks you through the rest: a name, a password, the folders to protect,")
     print("and your recovery code. Keep that code safe, outside this NAS.")
@@ -485,7 +494,7 @@ def update_only():
 def install_app(existing_app, pool, mounts, port, visible, tz):
     """Install or update the app. If TrueNAS refuses a pool root as a host path, fall back to its datasets."""
     for attempt in ("pools", "datasets"):
-        cfg = compose(pool, mounts, port, tz, nas_ips())
+        cfg = compose(pool, mounts, port, tz, nas_ips(), HTTPS_PORT)
         try:
             if existing_app:
                 job = call("app.update", APP_NAME, json.dumps({"custom_compose_config_string": cfg}), write=True)

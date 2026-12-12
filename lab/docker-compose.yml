@@ -22,7 +22,7 @@ services:
     build:                     # built once, bob uses the same image
       context: ..
       dockerfile: app/Dockerfile
-    ports: ["127.0.0.1:8481:8484"]
+    ports: ["127.0.0.1:8481:8484", "127.0.0.1:8441:8443"]
     networks: {lab: {ipv4_address: 172.29.71.11}}
     volumes:
       - ./alice/data:/data

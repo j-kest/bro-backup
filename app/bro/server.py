@@ -1,6 +1,6 @@
-# version : 1.0.0
+# version : 1.1.0
 # created by : JK and CF
-# last edited : 08/11/2026
+# last edited : 12/12/2026
 # Name : bro-backup (bro/server.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -12,7 +12,7 @@ import secrets
 import threading
 from logging.handlers import RotatingFileHandler
 
-from . import backup, pair_api, receiving, scheduler, updates, web
+from . import backup, pair_api, receiving, scheduler, tls, updates, web
 from .core import (
     CONFIG_DIR,
     DATA_DIR,
@@ -80,6 +80,15 @@ def serve():
                              channel_timeout=60, connection_limit=64, max_request_body_size=SPEED_PART + (1 << 20),
                              max_request_header_size=64 << 10)
         threading.Thread(target=pair.run, daemon=True).start()
+        if tls.HTTPS_PORT:
+            # The same app for the TLS proxy (tls.py), on 127.0.0.1 only. It trusts the forwarding headers only
+            # from the proxy, which puts in the real address and removes whatever the browser sent.
+            https = create_server(web.app, host="127.0.0.1", port=tls.BACKEND_PORT, threads=8,
+                                  trusted_proxy="127.0.0.1", trusted_proxy_count=1,
+                                  trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
+                                  clear_untrusted_proxy_headers=True)
+            threading.Thread(target=https.run, daemon=True).start()
+            tls.start()
         log.info("BRO Backup %s: web UI on port %s", VERSION, UI_PORT)
         ui.run()
     except ImportError:  # only for local testing without waitress

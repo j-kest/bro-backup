@@ -8,5 +8,8 @@
     {% if two_step %}<label>Code from your authenticator app<input type="text" name="code" required inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code"></label>{% endif %}
     <p><button>Log in</button></p>
   </form>
+  {% if https_link() %}<p class="muted small"><span class="warn">This page is not encrypted:</span> your password goes over the network as plain text.
+    <a href="{{ https_link() }}">Log in over https</a>. The first time your browser asks about the app's certificate: accept it only if its SHA-256 fingerprint is
+    <code class="small">{{ https_fingerprint() }}</code>.</p>{% endif %}
 </section>
 {% endblock %}

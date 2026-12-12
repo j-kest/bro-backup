@@ -262,6 +262,11 @@ diagnostics bundle (Logs page) of both bros and send it along.
 - [ ] **73. Nothing typed is lost.** Fill in mail settings, click Send a test notification with a wrong server:
   it fails and every field, the password too, is still filled in. Click Save without your current password:
   "Not saved" and the fields are still filled in. Type the password and Save: saved.
+- [ ] **74. HTTPS.** Open `https://<nas>:8443`: the browser warns once; the fingerprint it shows matches the one on
+  the login page and under Settings, System, HTTPS. Log in: works, and the cookie is Secure. The http page on
+  8484 still works and its login page links to https. Put a certificate and key as `config/tls/own.crt` and
+  `own.key`, restart: Settings says "your own". A broken own.crt: the app starts, http works, Settings says why
+  https did not start.
 
 ### Help
 

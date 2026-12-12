@@ -1,6 +1,6 @@
-# version : 1.7.2
+# version : 1.8.0
 # created by : JK and CF
-# last edited : 10/12/2026
+# last edited : 12/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -18,6 +18,7 @@ import time
 
 from flask import (Flask, Response, abort, flash, g, jsonify, make_response, redirect, render_template, request, session,
                    url_for)
+from flask.sessions import SecureCookieSessionInterface
 
 from . import (
     alarm,
@@ -45,6 +46,7 @@ from . import (
     space,
     speed,
     stats,
+    tls,
     updates,
     urbackup,
 )
@@ -100,6 +102,20 @@ app = Flask("bro-ui", root_path=pair_api.APP_ROOT)
 app.config.update(SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_NAME="bro_backup_session",  # other apps on the same NAS address use "session"
                   MAX_CONTENT_LENGTH=1024 * 1024)
+
+
+class _Session(SecureCookieSessionInterface):
+    """Over https the cookie is Secure (never sent over http) and has a name of its own: a browser does not let
+    an http page overwrite a Secure cookie of the same name, so http and https each keep their own login."""
+
+    def get_cookie_secure(self, app):
+        return request.is_secure
+
+    def get_cookie_name(self, app):
+        return app.config["SESSION_COOKIE_NAME"] + ("_https" if request.is_secure else "")
+
+
+app.session_interface = _Session()
 app.jinja_env.filters["bytes"] = human_bytes
 app.jinja_env.filters["ltime"] = local_time
 app.jinja_env.filters["duration"] = human_secs
@@ -154,7 +170,17 @@ def csp_nonce():
 app.jinja_env.globals.update(csrf_token=csrf_token, version=VERSION, source_url=SOURCE_URL, bro_version=bro_version,
                              csp_nonce=csp_nonce, timedelta=datetime.timedelta,
                              nas_dir=NAS_DIR,
-                             two_step=lambda: auth.two_step_on(), page_width=lambda: _page_width())
+                             two_step=lambda: auth.two_step_on(), page_width=lambda: _page_width(),
+                             https_link=lambda: https_link(), https_fingerprint=lambda: tls.fingerprint(),
+                             https_port=tls.HOST_PORT)
+
+
+def https_link():
+    """The same page over https, when this one is http and https runs; else None."""
+    if request.is_secure or not tls.state["running"]:
+        return None
+    host = request.host.rsplit(":", 1)[0] if not request.host.endswith("]") else request.host
+    return f"https://{host}:{tls.HOST_PORT}{request.full_path.rstrip('?')}"
 
 
 PAGE_WIDTHS = ("normal", "wide", "full")
@@ -1315,6 +1341,7 @@ def _render_settings(draft=None, typed=None):
     resp = make_response(render_template(
         "settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=s,
         saved=st["settings"],  # what is stored: for "set" and "Remove the saved ...", not what was just typed
+        https=tls.info(),
         typed=typed or {}, unsaved=draft is not None, folders=nas.list_folders(), ub=urbackup.status(st),
         lan_addrs=lan.configured(s),
         kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),

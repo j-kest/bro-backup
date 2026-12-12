@@ -14,6 +14,7 @@ services:
       # BRO_UPDATER: "synology-task"
     ports:
       - "8484:8484"
+      - "8443:8443"                     # the same page over https
       - "7841:7841/udp"
       - "7842:7842/udp"
     volumes:

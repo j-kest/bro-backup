@@ -10,6 +10,7 @@ services:
       TZ: Europe/Brussels
     ports:
       - "8484:8484"
+      - "8443:8443"                     # the same page over https
     volumes:
       - /mnt/POOL/bro-backup:/data
       - /mnt/POOL:/nas:ro,rslave        # rslave: ZFS snapshots become visible in the app

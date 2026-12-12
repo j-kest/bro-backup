@@ -1,6 +1,6 @@
-# version : 1.0.0
+# version : 1.1.0
 # created by : JK and CF
-# last edited : 08/11/2026
+# last edited : 12/12/2026
 # Name : bro-backup (tests/lab/e2e.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """End-to-end test on the lab: two real bros in Docker.
@@ -128,6 +128,23 @@ def backup_now(b):
                 f"backup of {b.name} after the change")
 
 
+def https_check():
+    """The page over https on alice (the TLS proxy in the real image): answers, sees https, Secure cookie."""
+    import http.client
+    import ssl
+    try:
+        c = http.client.HTTPSConnection("127.0.0.1", 8441, context=ssl._create_unverified_context(), timeout=15)
+        c.request("GET", "/login")
+        r = c.getresponse()
+        body = r.read().decode()
+        cookie = r.getheader("Set-Cookie") or ""
+        good = r.status == 200 and "bro_backup_session_https=" in cookie and "Secure" in cookie and \
+            "Log in over https" not in body
+        (ok if good else fail)(f"https on alice: status {r.status}, secure cookie {'Secure' in cookie}")
+    except OSError as e:
+        fail(f"https on alice: {e}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-address", action="store_true", help="skip the IP address change")
@@ -138,6 +155,7 @@ def main():
     step("1. Setup and mutual pairing")
     setup(a, "Alice", A_PW)
     setup(b, "Bob", B_PW)
+    https_check()
     wait(lambda: "Setting up the connection" not in a.get("/") + b.get("/"), 90, "tickets ready")
     code = re.search(r"(BRO1\.[A-Za-z0-9_-]{30,})", a.post("/invite", {"name": "Bob", "quota": "5", "mutual_ok": "1"})).group(1)
     kind, msg = flash(b.post("/add", {"code": code, "mutual": "1", "quota": "5"}))

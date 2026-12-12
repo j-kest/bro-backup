@@ -1,6 +1,6 @@
-# version : 0.12
+# version : 0.13
 # created by : JK and CF
-# last edited : 09/12/2026
+# last edited : 12/12/2026
 # Name : bro-backup (Dockerfile)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -50,7 +50,7 @@ COPY app/static ./static
 # Set TZ in your compose file so the nightly backup runs at your local time.
 ENV PYTHONUNBUFFERED=1 TZ=UTC DATA_DIR=/data NAS_DIR=/nas
 
-EXPOSE 8484
+EXPOSE 8484 8443
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8484/healthz', timeout=3)"
 

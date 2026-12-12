@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Welcome to BRO Backup</h1>
+{% if https_link() %}<div class="banner warn">This page is not encrypted: your password and recovery code would go over the network as plain text.
+  <a href="{{ https_link() }}">Continue over https</a>. Your browser asks about the app's own certificate once: accept it only if its SHA-256 fingerprint is
+  <code class="small">{{ https_fingerprint() }}</code>.</div>{% endif %}
 <p class="sub">Three things and you are done. Then you pair with a friend's NAS using a single code.</p>
 <form method="post" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">

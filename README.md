@@ -5,7 +5,7 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange. Because everyone deserves to have an offsite backup.
 
-> **v1.10.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
+> **v1.11.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
 
 ## How it works
 
@@ -76,6 +76,7 @@ services:
       BRO_LAN_ADDRS: "192.168.1.10" # this NAS's address on your network (optional, see below)
     ports:
       - "8484:8484"
+      - "8443:8443"                # the same page over https
       - "7841:7841/udp"            # direct connections (data)
       - "7842:7842/udp"            # direct connections (pairing)
     volumes:
@@ -85,7 +86,16 @@ services:
 
 ### First start
 
-Open `http://<ip-of-your-nas>:8484`. The wizard asks for a name, a password and the folders to protect. Then you get your **recovery code**: store it in a password manager or on paper, never on the NAS itself.
+Open `https://<ip-of-your-nas>:8443` (or `http://<ip-of-your-nas>:8484`, see [HTTPS](#https)). The wizard asks for a name, a password and the folders to protect. Then you get your **recovery code**: store it in a password manager or on paper, never on the NAS itself.
+
+### HTTPS
+
+The page is served twice: over https on port 8443 and over plain http on port 8484. Use https: over http your password goes over your network as plain text.
+
+- **The first time**, your browser warns that it does not know the certificate. That is expected: the app made it itself on its first start. Before you accept it, compare its SHA-256 fingerprint with the one the app shows on the login page, under **Settings, System, HTTPS**, and in its log at every start.
+- **Your own certificate**: put it as `config/tls/own.crt` and its key as `config/tls/own.key` in the app's data folder (for example a certificate exported from TrueNAS or DSM for a name on your network) and restart the app. Then the browser does not warn, as long as you open the page with the name in the certificate.
+- **Behind a reverse proxy** you already have (DSM's own reverse proxy, Nginx Proxy Manager, Traefik): let it forward to port 8484 or 8443 of the app as usual.
+- **Updating from an older version**: add `- "8443:8443"` under `ports:` in your compose file (TrueNAS: run the installer again, it does that for you). If 8443 is taken on your NAS, map another port, for example `- "9443:8443"`, and set `HTTPS_HOST_PORT: "9443"` under `environment:` so the links in the app use it. `HTTPS_PORT: "0"` turns https off.
 
 ## Pairing with a bro
 
@@ -372,7 +382,7 @@ Binaries are pinned by version and SHA256 in the Dockerfile.
 - **Key copies at your bros**: AES-256-GCM with a key derived from your recovery code (scrypt, 160 bits of entropy). Fetching one requires a help code your bro creates.
 - **Web UI**: password (scrypt), optional two-step login with an authenticator app (TOTP), CSRF token, LAN only (port 8484). The session cookie only carries a random id: logins live inside the app, so logging out ends a login for real, changing the password or turning on two-step login logs out your other devices, and a restart of the app logs everybody out. After 5 wrong logins from one address it is blocked for 15 minutes and you get a notification. You are logged out after 60 minutes without activity and always after 12 hours. Security headers stop the page from being framed by other sites. The pairing API and rest-server only listen on 127.0.0.1 inside the container.
 - **The first setup**: until it is done, anyone who can reach port 8484 could choose the password. The TrueNAS installer therefore puts a code in the link it shows at the end, and only that link opens the setup. On Synology or another Docker host, finish the setup right after installing, or set `BRO_SETUP_CODE` yourself and open `/setup?code=...`.
-- **No https on the web page**: the password goes over your LAN as plain text, like on most NAS apps. Keep port 8484 on a network you trust and never forward it to the internet; for https, put it behind a reverse proxy.
+- **HTTPS**: the page is also served over https on port 8443, see [HTTPS](#https). Over http on port 8484 the password goes over your LAN as plain text. Either way: keep the ports on a network you trust and never forward them to the internet.
 - **The container**: runs with only the capabilities it needs (reading every file, restoring owners and times) and `no-new-privileges`. The base image is pinned by digest, Python packages by exact version, the binaries by SHA256, and GitHub Actions by commit.
 - **Keys on the NAS**: the bro-backup folder holds the passwords of your backups and the login secrets (`config/state.json`, readable only by the app). Do not share that dataset over SMB or NFS; whoever can read it can read your backups.
 - **Never backed up**: `/nas` is read-only. The self-check and an hourly check warn when a mount below `/nas` is writable after all (on TrueNAS a dataset that is mounted after the app started can arrive without the read-only flag); restart the app to fix it. Any folder containing a `.bro-backup-data` file (any BRO Backup data folder, also from another or older install) and any seed folder is excluded.
@@ -437,6 +447,7 @@ Only someone with admin access to the NAS itself can do this.
 | What you see | Likely cause | What to do |
 |---|---|---|
 | The page on port 8484 does not open | The app is not running, or the port is taken | Check the app is Running. Change `"8484:8484"` to e.g. `"8490:8484"` |
+| The https page on port 8443 does not open | The port is not in your compose file, or it is taken | Add `- "8443:8443"` under `ports:`, or e.g. `- "9443:8443"` with `HTTPS_HOST_PORT: "9443"` (see [HTTPS](#https)) |
 | "Setting up the connection" stays | No internet, or a firewall blocks outgoing UDP | Check the logs. Allow outgoing UDP |
 | Backups are very slow | Traffic goes through a relay instead of directly | Click **Speed** next to the bro. If it says "via relay", add `"7841:7841/udp"` and `"7842:7842/udp"` under `ports` on both NAS devices |
 | "via relay" between two NAS devices on the same network | The app only knows its Docker address | Fill in the NAS address under Settings → Local network on both, with UDP 7841 and 7842 published |

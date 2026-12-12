@@ -69,7 +69,7 @@
           <div class="codebox"><pre id="tn-cmd" class="wrap"></pre><button class="copy" data-copy="tn-cmd">Copy</button></div>
         </li>
         <li>Answer a few questions. The defaults are fine for most people. Nothing changes until you confirm.</li>
-        <li>Open the address it shows at the end, e.g. <code>http://192.168.1.20:8484</code>.</li>
+        <li>Open the address it shows at the end, e.g. <code>https://192.168.1.20:8443</code>. Your browser warns once about the app's own certificate: the app shows its fingerprint to compare.</li>
       </ol>
       <p class="muted">The installer creates a dataset with a quota, a daily snapshot task, and the app itself, using TrueNAS's own API. Want to see what it would do first? Add <code>--dry-run</code> at the end. You can read the script <a id="tn-src" href="#">here</a>.</p>
     </section>
@@ -173,7 +173,7 @@
     "    cap_drop: [ALL]", "    cap_add: [DAC_READ_SEARCH, DAC_OVERRIDE, CHOWN, FOWNER, FSETID]",
     '    security_opt: ["no-new-privileges:true"]',
     "    environment:", `      TZ: ${TZ}`,
-    "    ports:", `      - "${port}:8484"`, '      - "7841:7841/udp"', '      - "7842:7842/udp"', "    volumes:", ...vols.map(v => `      - ${v}`)].join("\n");
+    "    ports:", `      - "${port}:8484"`, '      - "8443:8443"', '      - "7841:7841/udp"', '      - "7842:7842/udp"', "    volumes:", ...vols.map(v => `      - ${v}`)].join("\n");
 
   const portOk = p => /^\d+$/.test(p) && +p >= 1024 && +p <= 65535;
   const nameOk = n => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(n);
