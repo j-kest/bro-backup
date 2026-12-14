@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version : 1.4.1
+# version : 1.4.2
 # created by : JK and CF
 # last edited : 14/12/2026
 # Name : bro-backup (install/truenas-install.py)
@@ -16,6 +16,7 @@
 # Add --dry-run to only show what it would do.
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -175,11 +176,25 @@ def app_ports():
 
 
 def port_in_use(port):
+    """Taken by an app (also a stopped one), or by anything that listens on it on any address of this NAS.
+    Docker publishes on all addresses, so a program that listens on just one of them (Tailscale on its own
+    address, for example) blocks the port too: trying to bind it the way Docker will finds that."""
     if port in app_ports():
         return True
     with socket.socket() as s:
         s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+        if s.connect_ex(("127.0.0.1", port)) == 0:
+            return True
+    for fam, addr in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
+        try:
+            with socket.socket(fam, socket.SOCK_STREAM) as s:
+                if fam == socket.AF_INET6:
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                s.bind((addr, port))
+        except OSError as e:
+            if e.errno == errno.EADDRINUSE:
+                return True
+    return False
 
 
 def own_port(port):
