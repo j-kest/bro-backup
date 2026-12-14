@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.4.0
+# version : 1.4.1
 # created by : JK and CF
-# last edited : 12/12/2026
+# last edited : 14/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -18,6 +18,7 @@
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -57,7 +58,10 @@ def lifecycle_hint():
         return (f"TrueNAS may not download {IMAGE}: the image is not public (or does not exist). "
                 "On GitHub: Packages, bro-backup, Package settings, Change visibility, Public.")
     if "port is already allocated" in line or "address already in use" in line:
-        return "A port is already in use by another app. Run the installer again and choose another web port."
+        m = re.search(r"0\.0\.0\.0:(\d+)", line)
+        which = f"Port {m.group(1)} is" if m else "A port is"
+        return (f"{which} already in use on this NAS, by another app or by TrueNAS itself. Run the installer "
+                "again: it now skips ports that are taken. To see what uses it: sudo ss -tulpn | grep :<port>")
     if "bind source path does not exist" in line:
         return "A folder to mount does not exist. Check the pools you chose."
     if "toomanyrequests" in line:
@@ -156,7 +160,23 @@ def human(n):
     return f"{n / 1024 ** 4:.1f} TiB" if n >= 1024 ** 4 else f"{n / GIB:.0f} GiB"
 
 
+_app_ports = []
+
+
+def app_ports():
+    """Ports that TrueNAS has given to apps, also apps that are stopped (app.used_ports, TrueNAS 25.04 and newer).
+    A stopped app does not listen, so connecting finds nothing, yet TrueNAS refuses the port for another app."""
+    if not _app_ports:
+        try:
+            _app_ports.append({int(p) for p in call("app.used_ports") or []})
+        except (ApiError, TypeError, ValueError):
+            _app_ports.append(set())
+    return _app_ports[0]
+
+
 def port_in_use(port):
+    if port in app_ports():
+        return True
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
@@ -165,11 +185,22 @@ def port_in_use(port):
 def own_port(port):
     """True when that port belongs to BRO Backup itself (an update): then it is not taken."""
     try:
-        out = subprocess.run(["docker", "ps", "--filter", f"name=ix-{APP_NAME}-", "--format", "{{.Ports}}"],
+        out = subprocess.run(["docker", "ps", "-a", "--filter", f"name=ix-{APP_NAME}-", "--format", "{{.Ports}}"],
                              capture_output=True, text=True, timeout=15).stdout
     except (OSError, subprocess.SubprocessError):
+        out = ""
+    if f":{port}->" in out:
+        return True
+    try:  # also when the app is stopped: its own compose file says which ports are its own
+        cfg = call("app.config", APP_NAME) or {}
+    except ApiError:
         return False
-    return f":{port}->" in out
+    ports = (((cfg.get("services") or {}).get("bro-backup") or {}).get("ports")) or []
+    def host_port(p):
+        if isinstance(p, dict):
+            return str(p.get("published", ""))
+        return str(p).split("/")[0].rsplit(":", 1)[0].split(":")[-1]
+    return any(host_port(p) == str(port) for p in ports)
 
 
 def nas_ips():
@@ -357,7 +388,7 @@ def main():
     print(f"  - {'Update' if existing_app else 'Install'} the app '{APP_NAME}' ({IMAGE})")
     for v in visible:
         print(f"      reads /mnt/{v} (read-only)")
-    print(f"      web page on port {port}, time zone {tz}")
+    print(f"      web page on port {port} (https on port {HTTPS_PORT}), time zone {tz}")
     lan_ips = nas_ips()
     if lan_ips:
         print(f"      bros on your network connect directly to {', '.join(lan_ips[:4])} (UDP 7841 and 7842)")
