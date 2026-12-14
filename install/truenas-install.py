@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version : 1.4.2
+# version : 1.4.3
 # created by : JK and CF
 # last edited : 14/12/2026
 # Name : bro-backup (install/truenas-install.py)
@@ -198,24 +198,15 @@ def port_in_use(port):
 
 
 def own_port(port):
-    """True when that port belongs to BRO Backup itself (an update): then it is not taken."""
+    """True when that port belongs to the running BRO Backup itself (an update): then it is not taken. Only a
+    running container counts: after a failed update the saved app config already holds the new ports, and
+    trusting that would keep a port that never worked."""
     try:
-        out = subprocess.run(["docker", "ps", "-a", "--filter", f"name=ix-{APP_NAME}-", "--format", "{{.Ports}}"],
+        out = subprocess.run(["docker", "ps", "--filter", f"name=ix-{APP_NAME}-", "--format", "{{.Ports}}"],
                              capture_output=True, text=True, timeout=15).stdout
     except (OSError, subprocess.SubprocessError):
-        out = ""
-    if f":{port}->" in out:
-        return True
-    try:  # also when the app is stopped: its own compose file says which ports are its own
-        cfg = call("app.config", APP_NAME) or {}
-    except ApiError:
         return False
-    ports = (((cfg.get("services") or {}).get("bro-backup") or {}).get("ports")) or []
-    def host_port(p):
-        if isinstance(p, dict):
-            return str(p.get("published", ""))
-        return str(p).split("/")[0].rsplit(":", 1)[0].split(":")[-1]
-    return any(host_port(p) == str(port) for p in ports)
+    return f":{port}->" in out
 
 
 def nas_ips():
