@@ -5,8 +5,6 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange. Because everyone deserves to have an offsite backup.
 
-> **v1.11.** Tested in a lab with the real restic, rest-server and dumbpipe, and on a TrueNAS and a Synology. Keep another backup next to BRO Backup until it has proven itself on your NAS.
-
 ## How it works
 
 - Your data is encrypted on your own NAS before it leaves. Your bro stores it but cannot read it, and the other way around.
