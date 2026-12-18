@@ -1,6 +1,6 @@
-# version : 1.11.0
+# version : 1.12.0
 # created by : JK and CF
-# last edited : 12/12/2026
+# last edited : 18/12/2026
 # Name : bro-backup (bro/core.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -28,7 +28,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -78,7 +78,7 @@ DEFAULT_SETTINGS = {"name": "", "pw_hash": "", "sources": [], "backup_hour": 2,
                     "exclude_defaults": True, "exclude_nextcloud_previews": True, "excludes": [], "exclude_larger_gb": 0,
                     "report_day": 0, "page_width": "normal", "alert_receivers": True, "update_check": True, "ransomware_watch": True,
                     "lan_addrs": None, "mail_method": "smtp", "m365_tenant": "", "m365_client_id": "",
-                    "m365_secret": "", "m365_sender": "", "m365_secret_expires": ""}
+                    "m365_secret": "", "m365_sender": "", "m365_secret_expires": "", "receive_only": False}
 # Junk most people never want in a backup: OS thumbnails and trash, Synology system folders,
 # Office lock files and temporary files
 DEFAULT_EXCLUDES = ["Thumbs.db", "desktop.ini", ".DS_Store", "._*", "@eaDir", "#recycle", "#snapshot",
@@ -502,6 +502,11 @@ def dest_sources(d=None, s=None):
     """The folders a backup to this bro reads: his own choice, or (None) the folders in Settings."""
     own = (d or {}).get("sources")
     return list(own) if own is not None else list((s or settings())["sources"])
+
+
+def receive_only(s=None):
+    """A backup node: this NAS only stores backups of bros and backs up nothing of its own."""
+    return bool((s or settings()).get("receive_only"))
 
 
 def backups_paused(st=None):

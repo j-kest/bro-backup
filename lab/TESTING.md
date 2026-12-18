@@ -267,6 +267,11 @@ diagnostics bundle (Logs page) of both bros and send it along.
   8484 still works and its login page links to https. Put a certificate and key as `config/tls/own.crt` and
   `own.key`, restart: Settings says "your own". A broken own.crt: the app starts, http works, Settings says why
   https did not start.
+- [ ] **75. Backup node.** On a fresh bro without folders: Settings, Folders, tick "This NAS is a backup node", Save
+  without the password: "Not saved". With the password: saved. The overview shows "Backup node", no red folder
+  banner, no safety score, no "Got a code from a bro?". Invite a bro and pair: the bro backs up here, this NAS
+  backs up nothing to him (no row under "My backups at bros" on either side for this direction). Self-check:
+  "Folders to back up" is OK.
 
 ### Help
 

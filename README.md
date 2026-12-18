@@ -291,6 +291,16 @@ Your bros only see whether your disk is fine, filling up or almost full, never h
 
 By default a backup runs until it is done. With **Settings → Stop at** you set a window, for example 01:00 to 07:00: scheduled backups only start inside it, and a backup still running when the window closes is stopped cleanly. The next night continues from where restic last saved its progress. restic saves it at least every 10 minutes, so each stop sends at most about 10 minutes of upload again. In the lab, a backup stopped after 13 minutes had to send only 532 of 1200 MB again the next time. **Now** on the overview ignores the window.
 
+## A NAS that only stores backups (backup node)
+
+A NAS that only keeps backups of bros, and has nothing of its own to send, is a **backup node**. Tick it in the setup (step 3), or later under **Settings, Folders**: "This NAS is a backup node". Then:
+
+- the overview no longer asks for folders, and shows no safety score and no "My backups at bros";
+- "Invite a bro" makes codes that never ask the bro for space back, and "Got a code from a bro?" is gone, because pasting a code means backing up to him;
+- nothing is backed up from this NAS, also not to bros paired before. They stay listed until you remove them with ×.
+
+Turning it on needs your current password, because it stops every backup of this NAS. Turning it off does not.
+
 ## More than one bro
 
 With more than one bro, the scheduled backups run **one after the other** by default: every backup reads the changed files from the same disks and sends them over the same internet line, so side by side they only slow each other down. The bro that waited longest for a good backup goes first, and the others show "Waiting" on the overview. With a backup window, a bro whose turn comes after the window closed goes first the next night. **Settings, With more than one bro** switches back to all at the same time. **Now** on the overview always starts right away.

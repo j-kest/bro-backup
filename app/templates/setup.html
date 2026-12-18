@@ -23,6 +23,8 @@
     <h2>3. What do you want to protect?</h2>
     <p class="muted">Tick the folders that may go to your bro. You can change this later.</p>
     {% with selected = form.getlist('src') if form.getlist is defined else [] %}{% include "_folders.html" %}{% endwith %}
+    <label class="check" style="margin-top:12px"><input type="checkbox" name="receive_only" value="1" {{ 'checked' if form.get('receive_only') }}>
+      Nothing: this NAS is a backup node, it only stores backups of bros <span class="muted">(you can change this later in Settings)</span></label>
   </section>
   <section>
     <details {{ 'open' if form.get('help_code') or form.get('recovery_code') }}>

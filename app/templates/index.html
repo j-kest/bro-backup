@@ -1,10 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>{{ s.name }}</h1>
+{% if s.receive_only %}
+<p class="sub">Backup node: stores backups of {{ receivers|length }} bro(s), backs up nothing of its own</p>
+{% else %}
 <p class="sub">Backup every night at {{ "%02d"|format(s.backup_hour) }}:00 · {{ s.sources|length }} folder(s) selected</p>
+{% endif %}
 
 {% if not ready %}
   <div class="banner warn">Setting up the connection… refresh the page in half a minute.</div>
+{% elif s.receive_only %}
+  {% if not receivers %}<div class="banner warn">No bro stores backups here yet. Create a code below and send it to him.</div>{% endif %}
 {% elif not s.sources %}
   <div class="banner err">You have not selected any folders yet. <a href="{{ url_for('settings_page') }}">Choose them in Settings.</a></div>
 {% elif dests|selectattr('mode', 'equalto', 'hold')|list %}
@@ -66,11 +72,11 @@
     <form method="post" action="{{ url_for('update_dismiss') }}" style="display:inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Hide</button></form></div>
 {% endif %}
-{% if not has_rc %}
+{% if not has_rc and not s.receive_only %}
   <div class="banner warn">You do not have a recovery code yet. <a href="{{ url_for('settings_page') }}#recovery">Create one in Settings</a>, otherwise you cannot restore anything after a crash.</div>
 {% endif %}
 
-{% if s.sources %}
+{% if s.sources and not s.receive_only %}
 <section class="safety">
   <div class="safety-head">
     <div class="safety-score {{ safety.level }}" aria-label="Safety score">{{ safety.score }}<small>/100</small></div>
@@ -91,10 +97,11 @@
 </section>
 {% endif %}
 
+{% if not s.receive_only or dests %}
 <section>
   <div class="section-head">
     <h2>My backups at bros</h2>
-    {% if dests and not pause %}
+    {% if dests and not pause and not s.receive_only %}
     <form class="inline pause" method="post" action="{{ url_for('pause_backups') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label class="sr-only" for="pause-hours">Pause for</label>
@@ -105,6 +112,10 @@
       <button class="ghost">Pause backups</button></form>
     {% endif %}
   </div>
+  {% if s.receive_only %}
+  <p class="warn">This NAS is a backup node: nothing is sent to these bros anymore. Remove them with ×, or
+    <a href="{{ url_for('settings_page') }}#folders">turn it off in Settings</a> to back up this NAS again.</p>
+  {% endif %}
   {% if dests %}
   <table>
     <tr><th>Bro</th><th>Status</th><th class="hide-sm">Space at bro</th><th></th></tr>
@@ -178,13 +189,13 @@
                 data-confirm="Are all your files back? After this, this NAS backs up every night again.">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Resume backups</button></form>
         {% elif d.mode != 'seeding' %}
-          {% if not pause %}<form class="inline" method="post" action="{{ url_for('dest_run', dest_id=d.id) }}">
+          {% if not pause and not s.receive_only %}<form class="inline" method="post" action="{{ url_for('dest_run', dest_id=d.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Now</button></form>{% endif %}
           <a class="btn ghost" href="{{ url_for('dest_snapshots', dest_id=d.id) }}">Restore</a>
           <a class="btn ghost" href="{{ url_for('dest_speed', dest_id=d.id) }}">Speed</a>
           <a class="btn ghost" href="{{ url_for('dest_history', dest_id=d.id) }}">History</a>
           <a class="btn ghost" href="{{ url_for('dest_folders', dest_id=d.id) }}">Folders{% if d.get('sources') is not none %} <span class="badge muted">{{ d.sources|length }} own</span>{% endif %}</a>
-          {% if not d.last_ok %}<form class="inline" method="post" action="{{ url_for('dest_seed', dest_id=d.id) }}"
+          {% if not d.last_ok and not s.receive_only %}<form class="inline" method="post" action="{{ url_for('dest_seed', dest_id=d.id) }}"
                 data-confirm="Write the first backup to a disk instead of sending it over the internet?">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}">
             <details class="reauth-inline"><summary class="btn ghost">Via disk</summary>
@@ -199,6 +210,7 @@
     <p class="muted">Nobody yet.</p>
   {% endif %}
 </section>
+{% endif %}
 
 <div class="grid">
   <section>
@@ -211,11 +223,23 @@
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label>Your bro's name<input type="text" name="name" required maxlength="40" placeholder="e.g. Peter"></label>
       <label>Space you give him (GiB)<input type="number" name="quota" min="1" value="{{ s.default_quota_gib }}"></label>
+      {% if s.receive_only %}
+      <p class="muted">This NAS is a backup node: he backs up to you, you back up nothing to him.</p>
+      {% else %}
       <label class="check"><input type="checkbox" name="mutual_ok" value="1" checked> If he gives me space back, I back up to him too</label>
       <label class="check"><input type="checkbox" name="seed" value="1"> Send my first backup to him on an external disk</label>
+      {% endif %}
       <p><button>Create code</button></p>
     </form>
   </section>
+  {% if s.receive_only %}
+  <section>
+    <h2>Backup node</h2>
+    <p>This NAS only stores backups of bros. Create a code on the left for every bro that wants to back up here.</p>
+    <p class="muted">A code from a bro would make this NAS back up to him, so that is off here.
+      Want to back up this NAS too? <a href="{{ url_for('settings_page') }}#folders">Turn the backup node off in Settings</a>.</p>
+  </section>
+  {% else %}
   <section>
     <h2>Got a code from a bro?</h2>
     <form method="post" action="{{ url_for('add') }}">
@@ -227,6 +251,7 @@
       <p><button>Pair</button></p>
     </form>
   </section>
+  {% endif %}
 </div>
 
 {% if ub %}

@@ -42,6 +42,9 @@
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <section data-tab="folders" id="folders">
     <h2>Folders</h2>
+    <label class="check"><input type="checkbox" name="receive_only" value="1" {{ 'checked' if s.receive_only }}>
+      This NAS is a backup node: it only stores backups of bros and backs up nothing of its own
+      <span class="muted">(the folders below are then not used, and new codes never ask the bro for space back)</span></label>
     {% with selected = s.sources %}{% include "_folders.html" %}{% endwith %}
     <h2 style="margin-top:16px">PCs and servers (UrBackup)</h2>
     {% for x in ub %}

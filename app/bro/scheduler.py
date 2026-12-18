@@ -1,6 +1,6 @@
 # version : 1.8.0
 # created by : JK and CF
-# last edited : 04/12/2026
+# last edited : 18/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -13,6 +13,7 @@ import time
 
 from . import alarm, backup, kept, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, updates, urbackup
 from .core import (
+    receive_only,
     CODE_DAYS,
     PAUSED_MODES,
     activity,
@@ -178,10 +179,11 @@ def scheduler():
                     with mutate() as st2:
                         st2.pop("pause", None)
                     log.info("Backups resumed: the pause has ended")
-                start_scheduled([d["id"] for d in st["destinations"]
-                                 if dest_ports.get(d["id"]) and backup_due(d, int(s["backup_hour"]))], st)
+                if not receive_only(s):  # a backup node sends nothing of its own
+                    start_scheduled([d["id"] for d in st["destinations"]
+                                     if dest_ports.get(d["id"]) and backup_due(d, int(s["backup_hour"]))], st)
                 for d in st["destinations"]:
-                    if d.get("mode") in PAUSED_MODES:
+                    if d.get("mode") in PAUSED_MODES or receive_only(s):
                         continue
                     ref = parse(d.get("last_ok")) or parse(d.get("created"))
                     last_alert = parse(d.get("last_stale_alert"))

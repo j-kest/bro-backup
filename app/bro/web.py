@@ -1,6 +1,6 @@
 # version : 1.8.0
 # created by : JK and CF
-# last edited : 12/12/2026
+# last edited : 18/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -51,6 +51,7 @@ from . import (
     urbackup,
 )
 from .core import (
+    receive_only,
     dest_sources,
     tag_dec,
     clean_name,
@@ -392,6 +393,8 @@ def setup():
         chosen = nas.clean_sources(f.getlist("src"))
         if chosen or not restoring:
             st["settings"]["sources"] = chosen
+        if not restoring:
+            st["settings"]["receive_only"] = f.get("receive_only") == "1"
         has_rc = bool(st["recovery"].get("key"))
     ensure_identity()
     start_session()
@@ -579,6 +582,10 @@ def update_dismiss():
     return redirect(url_for("index"))
 
 
+NODE_MSG = ("This NAS is a backup node: it stores backups of bros and backs up nothing of its own. "
+            "Turn that off in Settings, Folders, to back up this NAS too.")
+
+
 @app.post("/invite")
 def invite():
     name = request.form.get("name", "").strip()
@@ -587,7 +594,8 @@ def invite():
         if not name:
             raise ValueError("Give your bro a name.")
         vault()["invite_code"] = pairing.make_invite(name, quota, request.form.get("seed") == "1",
-                                                     mutual_ok=request.form.get("mutual_ok") == "1")
+                                                     mutual_ok=request.form.get("mutual_ok") == "1"
+                                                     and not receive_only())
         flash(f"Code for {name} is ready. Send it via Signal or WhatsApp, not by email. "
               f"It works once, for {CODE_DAYS} days.", "ok")
     except Exception as e:
@@ -597,6 +605,9 @@ def invite():
 
 @app.post("/add")
 def add():
+    if receive_only():  # pasting a bro's code means backing up to him
+        flash(NODE_MSG, "err")
+        return redirect(url_for("index"))
     try:
         mutual = request.form.get("mutual") == "1"
         seed = request.form.get("seed") == "1"
@@ -825,6 +836,9 @@ def resume_backups():
 
 @app.post("/dest/<dest_id>/run")
 def dest_run(dest_id):
+    if receive_only():
+        flash(NODE_MSG, "err")
+        return redirect(url_for("index"))
     if backups_paused():
         flash("Backups are paused. Resume them first (at the top of the overview).", "err")
         return redirect(url_for("index"))
@@ -845,6 +859,9 @@ def dest_start_anyway(dest_id):
     d = get_dest(dest_id)
     if not d or not d.get("no_room"):
         abort(404)
+    if receive_only():
+        flash(NODE_MSG, "err")
+        return redirect(url_for("index"))
     if backups_paused():
         flash("Backups are paused. Resume them first (at the top of the overview).", "err")
         return redirect(url_for("index"))
@@ -866,6 +883,9 @@ def dest_seed(dest_id):
     d = get_dest(dest_id)
     if not d:
         abort(404)
+    if receive_only():
+        flash(NODE_MSG, "err")
+        return redirect(url_for("index"))
     if not _reauth_ok():
         return _reauth_failed(url_for("index"))
     log.warning("Seed for %s started from %s: backups over the internet wait for it", d["name"], request.remote_addr)
@@ -1163,6 +1183,8 @@ def _narrowed(before, s):
     old, new = float(before.get("exclude_larger_gb") or 0), s["exclude_larger_gb"]
     if new and (not old or new < old):
         out.append("lower size limit")
+    if s.get("receive_only") and not before.get("receive_only"):
+        out.append("made a backup node")  # stops every backup of this NAS
     return out
 
 
@@ -1213,7 +1235,8 @@ def settings_page():
                 dropped = _drop_moved_secrets(before, s, f)
                 changed = [k for k in SENSITIVE_SETTINGS if s.get(k) != before.get(k)] + _narrowed(before, s)
                 if changed and not pw_ok:
-                    raise ValueError("changing notifications and alerts, leaving folders out, or how backups are kept "
+                    raise ValueError("changing notifications and alerts, leaving folders out, making this NAS a backup "
+                                     "node, or how backups are kept "
                                      "needs your current password (field next to Save), or there were too many wrong "
                                      "attempts")
                 if changed:
@@ -1252,6 +1275,7 @@ def _read_settings_form(s, f):
 
 def _read_settings_fields(s, f, problems):
     s["sources"] = nas.clean_sources(f.getlist("src"))
+    s["receive_only"] = f.get("receive_only") == "1"
     s["backup_hour"] = min(23, max(0, int(f.get("backup_hour", 2))))
     s["retention"] = f.get("retention") if f.get("retention") in RETENTION_PRESETS else "standard"
     s["limit_upload_kib"] = round(max(0, float(f.get("limit_mbit", 0) or 0)) * 1e6 / 8 / 1024)  # restic wants KiB/s

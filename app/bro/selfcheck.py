@@ -1,6 +1,6 @@
 # version : 1.6.2
 # created by : JK and CF
-# last edited : 10/12/2026
+# last edited : 18/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -22,6 +22,7 @@ from flask import Response, flash, jsonify, redirect, render_template, request, 
 
 from . import alarm, backup, dumps, kept, lan, nas, nextcloud, peers, procs, recovery, safety, scheduler, space, updates, urbackup, web
 from .core import (
+    receive_only,
     CONFIG_DIR,
     backups_paused,
     DATA_DIR,
@@ -225,7 +226,9 @@ def selfcheck_checks():
         except OSError as e:
             add("This NAS", "Your data (/nas)", "err", f"Not readable: {e.strerror}")
     plan = backup.backup_plan()
-    if not s["sources"]:
+    if receive_only(s):
+        add("This NAS", "Folders to back up", "ok", "None: this NAS is a backup node, it only stores backups of bros")
+    elif not s["sources"]:
         add("This NAS", "Folders to back up", "warn", "None selected yet", "Choose folders in Settings.")
     else:
         missing = [p for p in s["sources"] if not os.path.isdir(p)]
@@ -236,7 +239,7 @@ def selfcheck_checks():
         else:
             add("This NAS", "Folders to back up", "ok", f"{len(plan)} folder(s), all present")
     for d in load_state()["destinations"]:  # bros with folders of their own choice
-        if d.get("sources") is None or d.get("mode") == "revoked":
+        if d.get("sources") is None or d.get("mode") == "revoked" or receive_only(s):
             continue
         missing = [p for p in d["sources"] if not os.path.isdir(p)]
         if missing:

@@ -1,6 +1,6 @@
 # version : 1.8.0
 # created by : JK and CF
-# last edited : 10/12/2026
+# last edited : 18/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -19,6 +19,7 @@ import time
 
 from . import alarm, checks, dumps, nas, procs
 from .core import (
+    receive_only,
     dest_sources,
     version_or_none,
     int_or_none,
@@ -817,7 +818,7 @@ def run_backup(dest_id, scheduled=False):
         return
     d = get_dest(dest_id)
     try:
-        if not d or d.get("mode") in PAUSED_MODES or d.get("accepting") or backups_paused():
+        if not d or d.get("mode") in PAUSED_MODES or d.get("accepting") or backups_paused() or receive_only():
             return
         update_dest(dest_id, last_run=iso(now()))
         started = time.time()
