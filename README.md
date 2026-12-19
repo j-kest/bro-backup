@@ -5,6 +5,12 @@
 
 Encrypted off-site backups to a friend's NAS, and his to yours. No subscription, no account, no open ports. One app, one code to exchange. Because everyone deserves to have an offsite backup.
 
+## Pairing in one minute
+
+Two NAS devices, one code. This short video shows a pairing from start to finish.
+
+https://github.com/user-attachments/assets/5e29c994-6817-4222-b86c-9fa600e3d2aa
+
 ## How it works
 
 - Your data is encrypted on your own NAS before it leaves. Your bro stores it but cannot read it, and the other way around.
