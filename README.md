@@ -9,7 +9,7 @@ Encrypted off-site backups to a friend's NAS, and his to yours. No subscription,
 
 Two NAS devices, one code. This short video shows a pairing from start to finish.
 
-<!-- VIDEO: drag BRO_Backup_pairing.mov onto this line in GitHub's web editor. GitHub replaces it with a user-attachments link that plays in the page. -->
+https://github.com/user-attachments/assets/5e29c994-6817-4222-b86c-9fa600e3d2aa
 
 ## How it works
 
