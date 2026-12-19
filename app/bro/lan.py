@@ -1,6 +1,6 @@
-# version : 1.2.0
+# version : 1.3.0
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 19/12/2026
 # Name : bro-backup (bro/lan.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -17,12 +17,18 @@ they are added to the tickets this NAS hands out, with the UDP ports the app lis
 on the same port numbers ("7841:7841/udp", "7842:7842/udp")."""
 
 import base64
+import hashlib
+import hmac
+import http.client
 import ipaddress
 import os
 import re
+import secrets
+import socket
 
 
-from .core import IROH_DATA_PORT, IROH_PAIR_PORT, IROH_RELAYS, my_tickets, settings
+from .core import (IROH_DATA_PORT, IROH_PAIR_PORT, IROH_RELAYS, UI_PORT, iso, load_state, log, my_tickets, mutate,
+                   notify, now, settings)
 
 ENV = "BRO_LAN_ADDRS"
 MAX_ADDRS = 4
@@ -192,3 +198,104 @@ def clean_peer_ticket(ticket):
         return ticket
     new = raw[:33] + _varint(len(keep)) + b"".join(keep)
     return "endpoint" + base64.b32encode(new).decode().rstrip("=").lower()
+
+
+# ---------------------------------------------------------------- is the address in Settings still this NAS?
+# A switch, router or DHCP change can give the NAS another address while Settings keeps the old one. The bros
+# then try an address that is no longer there, and a tunnel that ran over it can hang. So every check asks its
+# own web page through each address, with a question only this app can answer. Docker publishes the web port on
+# every address of the NAS, so through a right address the answer comes back from this very app.
+CHECK_PATH = "/lan-check"
+_secret = secrets.token_bytes(32)  # new at every start: an answer from an older copy of the app does not count
+FAILS_TO_WARN = 2  # two checks in a row (about 20 minutes): a reboot of the switch is no reason for an alarm
+
+
+def proof(nonce):
+    return hmac.new(_secret, str(nonce).encode(), hashlib.sha256).hexdigest()
+
+
+def gateway():
+    """The container's default gateway: in a Docker network that is the NAS itself. None if unknown."""
+    try:
+        with open("/proc/net/route") as f:
+            for row in f.read().splitlines()[1:]:
+                cols = row.split()
+                if len(cols) > 2 and cols[1] == "00000000":
+                    return socket.inet_ntoa(int(cols[2], 16).to_bytes(4, "little"))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def probe(ip, port=UI_PORT, timeout=5):
+    """Ask our own web page through ip. Returns ("ok"|"other"|"none"|"refused", detail)."""
+    nonce = secrets.token_hex(16)
+    try:
+        conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+        try:
+            conn.request("GET", f"{CHECK_PATH}?n={nonce}")
+            r = conn.getresponse()
+            body = r.read(200).decode("ascii", "replace").strip()
+        finally:
+            conn.close()
+    except ConnectionRefusedError:
+        return "refused", f"nothing answers on port {port}"
+    except (TimeoutError, socket.timeout):
+        return "none", "no answer"
+    except OSError as e:
+        return "none", f"not reachable ({e.strerror or e.__class__.__name__})"
+    except http.client.HTTPException as e:
+        return "other", f"another device answers ({e.__class__.__name__})"
+    if r.status == 200 and hmac.compare_digest(body, proof(nonce)):
+        return "ok", "this NAS"
+    return "other", "another device answers"
+
+
+def check():
+    """Check every address in Settings, Local network. Warns once per address that stops being this NAS."""
+    ips = configured()
+    st = load_state()
+    old = st.get("lan_check") or {}
+    if not ips:
+        if old:
+            with mutate() as st2:
+                st2.pop("lan_check", None)
+        return {}
+    gw_ok = None  # is our own web page reachable through the NAS at all (port and Docker as we expect)?
+    out = {}
+    for ip in ips:
+        prev = dict(old.get(ip) or {})
+        kind, detail = probe(ip)
+        if kind == "refused":  # something is there: wrong only if this NAS would have answered on that port
+            if gw_ok is None:
+                gw = gateway()
+                gw_ok = bool(gw) and probe(gw)[0] == "ok"
+            if not (gw_ok or prev.get("ok_at")):
+                kind = "unknown"
+        if kind == "ok":
+            out[ip] = {"state": "ok", "ok_at": iso(now()), "at": iso(now())}
+            if prev.get("warned"):
+                log.info("The address %s reaches this NAS again", ip)
+            continue
+        if kind == "unknown":
+            out[ip] = dict(prev, state="unknown", detail=detail, at=iso(now()), fails=0)
+            continue
+        fails = int(prev.get("fails") or 0) + 1
+        out[ip] = dict(prev, state="gone" if fails >= FAILS_TO_WARN else prev.get("state") or "checking",
+                       detail=detail, at=iso(now()), fails=fails)
+        if fails >= FAILS_TO_WARN and not prev.get("warned"):
+            out[ip]["warned"] = iso(now())
+            notify(f"The address {ip} is no longer this NAS",
+                   f"Settings, Local network still has {ip}, but that address does not reach this NAS ({detail}). "
+                   "Did the NAS get another address, after a change to the switch, router or DHCP? Your bros then "
+                   "try the old address, and backups over it can get stuck. Fill in the new address of this NAS "
+                   "under Settings, Local network.")
+    with mutate() as st2:
+        st2["lan_check"] = out
+    return out
+
+
+def stale(st=None):
+    """The addresses in Settings that are no longer this NAS (after FAILS_TO_WARN checks in a row)."""
+    checks = (st or load_state()).get("lan_check") or {}
+    return [ip for ip in configured((st or load_state())["settings"]) if (checks.get(ip) or {}).get("state") == "gone"]

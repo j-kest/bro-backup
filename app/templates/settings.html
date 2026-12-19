@@ -208,6 +208,14 @@
     <h2>Local network</h2>
     <label>This NAS's addresses on your network
       <input type="text" name="lan_addrs" value="{{ lan_addrs|join(', ') }}" placeholder="192.168.1.50" maxlength="200"></label>
+    {% for ip in lan_addrs %}{% set c = lan_check.get(ip) %}{% if c %}
+      <p style="margin:4px 0">{{ ip }}:
+        {% if c.state == 'ok' %}<span class="ok">this NAS</span>
+        {% elif c.state == 'gone' %}<span class="err">no longer this NAS ({{ c.detail }}). Fill in its new address.</span>
+        {% elif c.state == 'checking' %}<span class="warn">{{ c.detail }}, checked again in 10 minutes</span>
+        {% else %}<span class="muted">could not be checked ({{ c.detail }})</span>{% endif %}
+        <span class="muted">· {{ c.at|ltime }}</span></p>
+    {% endif %}{% endfor %}
     <p class="muted">For bros on the same network, or on VLANs that can reach each other. They then connect directly
       instead of via a relay. Up to 4 addresses, separated by a comma. The app must also publish UDP ports
       <code>7841</code> and <code>7842</code> on the same numbers: add <code>"7841:7841/udp"</code> and

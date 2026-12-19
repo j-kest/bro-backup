@@ -1,6 +1,6 @@
 # version : 1.8.0
 # created by : JK and CF
-# last edited : 18/12/2026
+# last edited : 19/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from . import alarm, backup, kept, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, updates, urbackup
+from . import alarm, backup, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, updates, urbackup
 from .core import (
     receive_only,
     CODE_DAYS,
@@ -159,7 +159,7 @@ def readonly_check():
 
 def slow_tasks():
     for fn in (pairing.retry_pending, peers.keep_in_touch, backup.check_seed_imports, recovery.push_escrow,
-               refresh_receive_stats, updates.check, updates.auto):
+               refresh_receive_stats, updates.check, updates.auto, lan.check):
         try:
             fn()
         except Exception as e:

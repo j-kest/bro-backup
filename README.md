@@ -132,6 +132,8 @@ Click **×** next to a bro under "My backups at bros", or **Stop** next to a bro
 
 BRO Backup runs in a Docker network of its own and only sees its internal address, not the address of the NAS. Two bros on the same network, or on VLANs that reach each other, would then connect through a relay: slow, and not meant for much data. Fill in the address of the NAS under **Settings → Local network** (the TrueNAS installer does this for you), and publish UDP `7841` and `7842` on the same port numbers. Your bros get the address right after you save and connect directly; the overview then says **local network** next to the bro. Bros at other locations are not affected.
 
+Every 10 minutes the app checks that each of these addresses still reaches this NAS: it asks its own web page through that address, with a question only the running app can answer. When the NAS gets another address (a new switch, router or DHCP lease) and an address in Settings stops answering twice in a row, you get a notification and a red banner on the overview: fill in the new address. The check uses the web port inside the container (`8484`); when the NAS publishes the page on another port and the old address is taken by another device, the app cannot tell and says so under Settings, Local network.
+
 ## Consistent backups from ZFS snapshots
 
 Files that change during a backup, such as a database, can end up in a backup in a state that does not work. On TrueNAS, BRO Backup therefore reads each folder from the **newest ZFS snapshot** of its dataset, one frozen moment, when that snapshot is at most 26 hours old. Without a recent snapshot it reads the live folder and tells you why.

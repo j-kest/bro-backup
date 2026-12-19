@@ -272,6 +272,10 @@ diagnostics bundle (Logs page) of both bros and send it along.
   banner, no safety score, no "Got a code from a bro?". Invite a bro and pair: the bro backs up here, this NAS
   backs up nothing to him (no row under "My backups at bros" on either side for this direction). Self-check:
   "Folders to back up" is OK.
+- [ ] **76. Old address in Settings.** Under Settings, Local network, the real address of the NAS shows "this NAS"
+  within 10 minutes. Change it to an address where nothing is (for example 192.168.x.254) and Save: after about
+  20 minutes a notification "The address ... is no longer this NAS" and a red banner on the overview, once. Put
+  the right address back: the banner is gone after the next check.
 
 ### Help
 

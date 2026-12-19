@@ -1,6 +1,6 @@
 # version : 1.6.2
 # created by : JK and CF
-# last edited : 18/12/2026
+# last edited : 19/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -302,10 +302,17 @@ def selfcheck_checks():
             None if a["relays"] else "No relay in your address: bros can only reach you via the addresses listed. "
             "See Internet below.")
         lan_ips = lan.configured(s)
-        add("This NAS", "Addresses on your network", "ok" if lan_ips else "info",
-            ", ".join(lan_ips) + " (UDP 7841 and 7842)" if lan_ips else "None set",
-            None if lan_ips else "Bros on the same network or on VLANs that reach each other connect via a relay. "
-            "Fill in this NAS's address under Settings, Local network, and publish UDP 7841 and 7842 in the app.")
+        gone = lan.stale(st)
+        if gone:
+            add("This NAS", "Addresses on your network", "err",
+                "No longer this NAS: " + ", ".join(gone),
+                "The NAS got another address. Fill in the new one under Settings, Local network.")
+        else:
+            add("This NAS", "Addresses on your network", "ok" if lan_ips else "info",
+                ", ".join(lan_ips) + " (UDP 7841 and 7842)" if lan_ips else "None set",
+                None if lan_ips else "Bros on the same network or on VLANs that reach each other connect via a "
+                "relay. Fill in this NAS's address under Settings, Local network, and publish UDP 7841 and 7842 in "
+                "the app.")
     if s.get("mail_method") == "m365":
         exp = s.get("m365_secret_expires")
         try:

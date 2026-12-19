@@ -1,6 +1,6 @@
 # version : 1.8.0
 # created by : JK and CF
-# last edited : 18/12/2026
+# last edited : 19/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -197,8 +197,8 @@ def _page_width():
 
 @app.before_request
 def guard():
-    if request.path == "/healthz" or (request.method == "GET" and request.path.startswith("/static/")):
-        return None  # the font and the health check need no login
+    if request.path in ("/healthz", lan.CHECK_PATH) or (request.method == "GET" and request.path.startswith("/static/")):
+        return None  # the font, the health check and the address check need no login
     if request.method == "POST":
         token = session.get("csrf")
         if not token or not secrets.compare_digest(token, request.form.get("csrf", "")):
@@ -280,6 +280,15 @@ BACKGROUND_PATHS = ("/live.json", "/selfcheck.json")
 @app.get("/healthz")
 def healthz():
     return "ok"
+
+
+@app.get(lan.CHECK_PATH)
+def lan_check():
+    """The answer only this running app can give: lan.check() asks it through each address in Settings."""
+    n = request.args.get("n", "")
+    if not (0 < len(n) <= 64):
+        abort(400)
+    return lan.proof(n), 200, {"Content-Type": "text/plain", "Cache-Control": "no-store"}
 
 
 @app.get("/live.json")
@@ -511,7 +520,7 @@ def index():
                            update_requested=updates.requested(), updater=updates.updater(),
                            space=space.measure(), alarm=alarm.active(), safety=safety.compute(st),
                            receivers_total=sum(r["usage"] or 0 for r in receivers), ub=urbackup.status(st),
-                           pause=backups_paused(st))
+                           pause=backups_paused(st), lan_stale=lan.stale(st))
 
 
 @app.post("/alarm/clear")
@@ -1245,6 +1254,7 @@ def settings_page():
                                        "enter it again." if dropped else ""), "ok")
             if lan.configured() != lan_before:  # tell the bros the new way in now, not at the next slow loop
                 threading.Thread(target=peers.keep_in_touch, daemon=True).start()
+                threading.Thread(target=lan.check, daemon=True).start()  # and check the new address
         except ValueError as e:
             flash(f"Not saved: {e}", "err")
             # show the form again as it was filled in, instead of the saved settings: nothing typed is lost
@@ -1367,7 +1377,7 @@ def _render_settings(draft=None, typed=None):
         saved=st["settings"],  # what is stored: for "set" and "Remove the saved ...", not what was just typed
         https=tls.info(),
         typed=typed or {}, unsaved=draft is not None, folders=nas.list_folders(), ub=urbackup.status(st),
-        lan_addrs=lan.configured(s),
+        lan_addrs=lan.configured(s), lan_check=st.get("lan_check") or {},
         kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
         excluded=nas.find_self_in_nas(), presets=RETENTION_PRESETS, plan=backup.backup_plan(),
         rc=st["recovery"], dests=st["destinations"], default_excludes=DEFAULT_EXCLUDES,

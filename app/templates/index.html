@@ -72,6 +72,10 @@
     <form method="post" action="{{ url_for('update_dismiss') }}" style="display:inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Hide</button></form></div>
 {% endif %}
+{% for ip in lan_stale %}
+  <div class="banner err">The address {{ ip }} under Settings, Local network is no longer this NAS. Your bros try it and
+    backups can get stuck. <a href="{{ url_for('settings_page') }}#lan">Fill in the new address</a>.</div>
+{% endfor %}
 {% if not has_rc and not s.receive_only %}
   <div class="banner warn">You do not have a recovery code yet. <a href="{{ url_for('settings_page') }}#recovery">Create one in Settings</a>, otherwise you cannot restore anything after a crash.</div>
 {% endif %}
