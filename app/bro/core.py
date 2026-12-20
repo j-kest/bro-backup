@@ -1,4 +1,4 @@
-# version : 1.13.2
+# version : 1.13.3
 # created by : JK and CF
 # last edited : 20/12/2026
 # Name : bro-backup (bro/core.py)
@@ -30,7 +30,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.13.2"
+VERSION = "1.13.3"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -77,7 +77,7 @@ DEFAULT_SETTINGS = {"name": "", "pw_hash": "", "sources": [], "backup_hour": 2,
                     "recv_limit_kib": 0, "recv_limit_night_kib": -1, "keep_deleted_days": 7,
                     "smtp_host": "", "smtp_port": 587, "smtp_security": "starttls", "smtp_user": "",
                     "smtp_password": "", "mail_from": "", "mail_to": "",
-                    "exclude_defaults": True, "exclude_nextcloud_previews": True, "excludes": [], "exclude_larger_gb": 0,
+                    "exclude_defaults": True, "exclude_nextcloud_previews": True, "exclude_abb_virtual": True, "excludes": [], "exclude_larger_gb": 0,
                     "report_day": 0, "page_width": "normal", "alert_receivers": True, "update_check": True, "ransomware_watch": True,
                     "lan_addrs": None, "mail_method": "smtp", "m365_tenant": "", "m365_client_id": "",
                     "m365_secret": "", "m365_sender": "", "m365_secret_expires": "", "receive_only": False}
@@ -86,6 +86,12 @@ DEFAULT_SETTINGS = {"name": "", "pw_hash": "", "sources": [], "backup_hour": 2,
 DEFAULT_EXCLUDES = ["Thumbs.db", "desktop.ini", ".DS_Store", "._*", "@eaDir", "#recycle", "#snapshot",
                     ".Trash-*", ".recycle", "~$*", "*.tmp", "*.part", "*.crdownload",
                     "urbackup_tmp_files"]
+# Active Backup for Business keeps its real, deduplicated data in @ActiveBackup. ActiveBackupData next to it only
+# holds virtual files: every version as a full disk image, hundreds of TB to read for a few TB of data. Synology:
+# back up @ActiveBackup, "The ActiveBackupData folder only contains virtual files, and does not need to be backed up"
+# (kb.synology.com, How_to_backup_and_relink_Active_Backup_for_Business_with_DSM_backup_packages). Relink in ABB
+# then works on the restored share.
+ABB_VIRTUAL = "ActiveBackupData"
 REPORT_HOUR = 9  # weekly report goes out at 09:00 local time
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 PACK_REPAIR_RE = re.compile(r"restic repair packs ((?:[0-9a-f]{64}\s*)+)")
@@ -294,6 +300,8 @@ def exclude_patterns(s=None):
     if s.get("exclude_nextcloud_previews", True):
         from .nextcloud import PREVIEW_EXCLUDE  # thumbnails: Nextcloud makes them again, and they churn
         pats.append(PREVIEW_EXCLUDE)
+    if s.get("exclude_abb_virtual", True):
+        pats.append(ABB_VIRTUAL)
     return pats
 
 

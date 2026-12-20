@@ -64,3 +64,28 @@ class SharedOnce(unittest.TestCase):
                 f.write(os.urandom(4 * 1024 * 1024))
         os.sync()
         self.assertEqual(core.tree_size(root) // (1024 * 1024), 80 + 3 * 4)
+
+
+class ActiveBackupForBusiness(unittest.TestCase):
+    def setUp(self):
+        _env.reset()
+
+    def make_share(self):
+        d = tempfile.mkdtemp()
+        for sub, n in (("@ActiveBackup/store", 7000), ("ActiveBackupData/PC-1/ActiveBackup_2026-12-14_180846", 90000)):
+            os.makedirs(os.path.join(d, sub))
+            with open(os.path.join(d, sub, "data"), "wb") as f:
+                f.write(b"z" * n)
+        return d
+
+    def test_virtual_versions_are_skipped(self):
+        d = self.make_share()
+        self.assertEqual(core.tree_size(d, skips=core.Skips.from_settings()), 7000)  # only @ActiveBackup
+        self.assertIn("ActiveBackupData", core.exclude_patterns())
+
+    def test_setting_off_counts_them(self):
+        with core.mutate() as st:
+            st["settings"]["exclude_abb_virtual"] = False
+        d = self.make_share()
+        self.assertEqual(core.tree_size(d, skips=core.Skips.from_settings()), 97000)
+        self.assertNotIn("ActiveBackupData", core.exclude_patterns())

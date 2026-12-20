@@ -1,4 +1,4 @@
-# version : 1.8.1
+# version : 1.8.2
 # created by : JK and CF
 # last edited : 20/12/2026
 # Name : bro-backup (bro/web.py)
@@ -1348,6 +1348,7 @@ def _read_settings_fields(s, f, problems):
     s["mail_to"] = f.get("mail_to", "").strip()
     s["exclude_defaults"] = f.get("exclude_defaults") == "1"
     s["exclude_nextcloud_previews"] = f.get("exclude_nextcloud_previews") == "1"
+    s["exclude_abb_virtual"] = f.get("exclude_abb_virtual") == "1"
     pats = [x.strip() for x in f.get("excludes", "").splitlines() if x.strip()]
     if len(pats) > 200 or any(len(x) > 300 for x in pats):
         problems.append("Too many or too long exclusion patterns")
