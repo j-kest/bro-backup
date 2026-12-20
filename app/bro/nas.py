@@ -1,6 +1,6 @@
-# version : 1.5.0
+# version : 1.5.1
 # created by : JK and CF
-# last edited : 10/12/2026
+# last edited : 20/12/2026
 # Name : bro-backup (bro/nas.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -159,15 +159,39 @@ def _fresh(real):
     return hit if hit and time.time() - hit[1] < SIZE_TTL and hit[2] == _rules[0] else None
 
 
+def left_out(paths, skips=None):
+    """The paths a backup leaves out by the rules under Settings, Leave out (ActiveBackupData, for example): the
+    folder itself or a folder above it matches. Their size in the picker is 0 and they say so."""
+    skips = skips or Skips.from_settings()
+    real_nas = os.path.realpath(NAS_DIR)
+    out = []
+    for p in paths:
+        real = inside_nas(p)
+        if not real:
+            continue
+        cur = real
+        while cur.startswith(real_nas + os.sep):
+            if skips.path(cur):
+                out.append(p)
+                break
+            cur = os.path.dirname(cur)
+    return out
+
+
 def folder_sizes(paths):
     """The sizes known for these folders, as {path: bytes, or None for a path that is not a folder here}, and
     whether some are still being measured. Unknown folders are measured one by one in the background: a big
     pool takes a while to walk, and one walk at a time keeps the NAS responsive."""
     known, waiting = {}, False
-    rules = Skips.from_settings().signature()
+    skips = Skips.from_settings()
+    rules = skips.signature()
+    skipped = set(left_out(paths, skips))
     with _size_lock:
         _rules[0] = rules
         for p in paths:
+            if p in skipped:
+                known[p] = 0  # a backup leaves it out: nothing of it is backed up
+                continue
             real = inside_nas(p)
             if not real:
                 known[p] = None  # not a folder of the NAS (any more): nothing to measure

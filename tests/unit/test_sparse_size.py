@@ -89,3 +89,17 @@ class ActiveBackupForBusiness(unittest.TestCase):
         d = self.make_share()
         self.assertEqual(core.tree_size(d, skips=core.Skips.from_settings()), 97000)
         self.assertNotIn("ActiveBackupData", core.exclude_patterns())
+
+
+class PickerLeftOut(unittest.TestCase):
+    def setUp(self):
+        _env.reset()
+
+    def test_active_backup_data_shows_as_skipped(self):
+        from bro import nas
+        share = os.path.join(core.NAS_DIR, "ActiveBackupforBusiness")
+        os.makedirs(os.path.join(share, "ActiveBackupData", "PC-1"), exist_ok=True)
+        abd = os.path.join(share, "ActiveBackupData")
+        self.assertEqual(nas.left_out([share, abd, os.path.join(abd, "PC-1")]), [abd, os.path.join(abd, "PC-1")])
+        known, _ = nas.folder_sizes([abd])
+        self.assertEqual(known, {abd: 0})

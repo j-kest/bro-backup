@@ -19,7 +19,7 @@
 </div>
 {% endif %}
 <p class="folders-total" id="folders-total" hidden></p>
-<p class="muted" style="font-size:13px">Click ▸ to open a folder and tick folders deeper down. A ticked folder includes everything below it. The sizes are what each folder holds now, before compression.</p>
+<p class="muted" style="font-size:13px">Click ▸ to open a folder and tick folders deeper down. A ticked folder includes everything below it. The sizes are what each folder holds now, before compression and deduplication: a bro often stores less.</p>
 <script nonce="{{ csp_nonce() }}">
 (function () {
   var tree = document.getElementById("folder-tree");
@@ -71,7 +71,7 @@
       });
   }
   // sizes: measured on the NAS in the background, asked again until every folder on screen has one
-  var sizes = {}, timer = null, total = document.getElementById("folders-total");
+  var sizes = {}, skipped = {}, timer = null, total = document.getElementById("folders-total");
   function fmt(n) {
     var u = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0;
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -82,7 +82,7 @@
     document.querySelectorAll(".fsize").forEach(function (el) {
       var box = el.parentElement.querySelector('input[name="src"]');
       var n = box ? sizes[box.value] : null;
-      el.textContent = n === undefined ? "…" : (n === null ? "" : fmt(n));
+      el.textContent = n === undefined ? "…" : (n === null ? "" : (box && skipped[box.value] ? "skipped, see Leave out" : fmt(n)));
     });
     var picked = Array.prototype.filter.call(boxes(), function (b) { return b.checked; }).map(function (b) { return b.value; });
     var top = picked.filter(function (p) { return !picked.some(function (q) { return q !== p && p.indexOf(q + "/") === 0; }); });
@@ -102,6 +102,7 @@
       .then(function (r) { return r.ok ? r.json() : {sizes: {}, waiting: false}; })
       .then(function (j) {
         Object.keys(j.sizes).forEach(function (k) { sizes[k] = j.sizes[k]; });
+        (j.skipped || []).forEach(function (k) { skipped[k] = true; });
         show();
         clearTimeout(timer);
         if (j.waiting || want.length > 200) timer = setTimeout(askSizes, 3000);

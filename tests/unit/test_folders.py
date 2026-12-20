@@ -101,8 +101,7 @@ class Sizes(WebBase):
         real = os.path.realpath(self.share)
         known = self.wait([self.share])
         self.assertEqual(known[self.share], 6300)
-        with mock.patch.object(core, "os") as no_walk:  # the folders below came with the same walk
-            no_walk.side_effect = AssertionError
+        with mock.patch.object(core.os, "walk", side_effect=AssertionError):  # the folders below came with the same walk
             known, waiting = nas.folder_sizes([os.path.join(self.share, "docs")])
         self.assertFalse(waiting)
         self.assertEqual(known[os.path.join(self.share, "docs")], 300)
@@ -113,7 +112,7 @@ class Sizes(WebBase):
         self.login()
         self.wait([self.share])
         j = self.c.get("/folder-sizes.json?p=" + self.share + "&p=/etc").get_json()
-        self.assertEqual(j, {"sizes": {self.share: 6300, "/etc": None}, "waiting": False})
+        self.assertEqual(j, {"sizes": {self.share: 6300, "/etc": None}, "waiting": False, "skipped": []})
         page = self.c.get("/settings").get_data(as_text=True)
         self.assertIn('data-sizes="/folder-sizes.json"', page)
         self.assertIn('id="folders-total"', page)

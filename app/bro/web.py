@@ -1,4 +1,4 @@
-# version : 1.8.2
+# version : 1.8.3
 # created by : JK and CF
 # last edited : 20/12/2026
 # Name : bro-backup (bro/web.py)
@@ -1227,8 +1227,9 @@ def folders_json():
 @app.get("/folder-sizes.json")
 def folder_sizes_json():
     """Sizes for the folder picker. Folders not measured yet are measured in the background: ask again."""
-    known, waiting = nas.folder_sizes(request.args.getlist("p")[:200])
-    return jsonify(sizes=known, waiting=waiting)
+    paths = request.args.getlist("p")[:200]
+    known, waiting = nas.folder_sizes(paths)
+    return jsonify(sizes=known, waiting=waiting, skipped=nas.left_out(paths))
 
 
 @app.route("/settings", methods=["GET", "POST"])
