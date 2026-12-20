@@ -263,7 +263,7 @@ def _recent(stamp, seconds):
 
 
 def seen_in_browser(host, https=False):
-    """A logged-in page was opened through this Host ("192.168.0.6:8484"). When that address is in Settings, it
+    """A logged-in page was opened through this Host ("192.168.1.50:8484"). When that address is in Settings, it
     is this NAS beyond doubt, and the port is the one the NAS publishes. Remembered, so check() trusts it even
     where the app cannot ask itself through the NAS (a firewall on the NAS that blocks the Docker network)."""
     host = str(host or "").strip()

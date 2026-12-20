@@ -1,4 +1,4 @@
-# version : 1.13.1
+# version : 1.13.2
 # created by : JK and CF
 # last edited : 20/12/2026
 # Name : bro-backup (bro/core.py)
@@ -8,6 +8,7 @@
 
 import base64
 import datetime
+import fcntl
 import fnmatch
 import functools
 import hashlib
@@ -19,6 +20,7 @@ import secrets
 import shutil
 import smtplib
 import stat
+import struct
 import urllib.parse
 import ssl
 import threading
@@ -28,7 +30,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.13.1"
+VERSION = "1.13.2"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -335,7 +337,7 @@ class Skips:
 
     def signature(self):
         """Changes when the rules change, so a size measured under other rules is not used."""
-        return hashlib.sha256(json.dumps([self.rooted, self.loose, self.larger_than, self.caches]).encode()
+        return hashlib.sha256(json.dumps([self.rooted, self.loose, self.larger_than, self.caches, SIZE_METHOD]).encode()
                               ).hexdigest()[:16]
 
     def path(self, path):
@@ -359,7 +361,7 @@ class Skips:
         except OSError:
             return False
 
-    def file_size(self, path, st):
+    def file_size(self, path, st, shared=None, tag=None):
         """The bytes this file adds to a backup: 0 when left out or already counted through another hard link."""
         if self.larger_than and st.st_size > self.larger_than:
             return 0
@@ -368,17 +370,131 @@ class Skips:
             if key in self.seen:
                 return 0
             self.seen.add(key)
-        return st.st_size
+        return data_size(path, st, shared, tag)
+
+
+SIZE_METHOD = 2  # 2: holes and shared blocks (1.13.2); a new method measures again, not a week later
+SPARSE_MIN = 64 * 1024 * 1024  # smaller files are not looked at for holes or shared blocks: not worth opening
+FS_IOC_FIEMAP = 0xC020660B
+FIEMAP_BATCH = 512
+FIEMAP_EXTENT_LAST, FIEMAP_EXTENT_UNKNOWN, FIEMAP_EXTENT_SHARED = 0x1, 0x2, 0x2000
+SHARED_COMPACT = 500_000  # shared pieces kept before overlapping ones are merged (memory on a small NAS)
+SHARED_MAX = 1_000_000  # still more after merging: the rest counts as if not shared
+
+
+def _fiemap(fd, size):
+    """The extents of an open file as (physical, length, shared), or None where the filesystem has no FIEMAP."""
+    out, start = [], 0
+    while start < size:
+        req = bytearray(struct.pack("=QQIIII", start, size - start, 0, 0, FIEMAP_BATCH, 0) + bytes(56 * FIEMAP_BATCH))
+        try:
+            fcntl.ioctl(fd, FS_IOC_FIEMAP, req)
+        except OSError:
+            return None
+        n = struct.unpack_from("=I", req, 20)[0]
+        if not n:
+            break
+        last = False
+        for i in range(n):
+            logical, phys, length, _, _, flags = struct.unpack_from("=QQQQQI", req, 32 + 56 * i)
+            length = min(length, max(0, size - logical))
+            shared = bool(flags & FIEMAP_EXTENT_SHARED) and not flags & FIEMAP_EXTENT_UNKNOWN and phys
+            out.append((phys, length, shared))
+            start = logical + length
+            last = last or bool(flags & FIEMAP_EXTENT_LAST)
+        if last:
+            break
+    return out
+
+
+def _seek_data(fd, size):
+    total, pos = 0, 0
+    while pos < size:
+        try:
+            start = os.lseek(fd, pos, os.SEEK_DATA)
+        except OSError:  # ENXIO: only a hole after pos
+            break
+        end = os.lseek(fd, start, os.SEEK_HOLE)
+        total += end - start
+        pos = end
+    return total
+
+
+def data_size(path, st, shared=None, tag=None):
+    """The bytes of a file that hold data of its own.
+
+    A sparse file (a disk image of Active Backup for Business, a VM disk) has the size of the whole disk but only
+    stores what was written; restic stores the holes as almost nothing. And on btrfs, the versions of Active
+    Backup for Business are copies that share their unchanged blocks with the version before (reflinks): 30
+    versions of a 400 GB image are not 12 TB. So for a large file the blocks are asked from the filesystem
+    (FIEMAP): blocks of its own count here, shared blocks go into `shared` as (start, end, tag), so the walk
+    counts every shared block once. No FIEMAP (ZFS): the holes are skipped with SEEK_DATA/SEEK_HOLE."""
+    size = st.st_size
+    if size < SPARSE_MIN or not stat.S_ISREG(st.st_mode):
+        return size
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return size
+    try:
+        ext = _fiemap(fd, size)
+        if ext is not None:
+            own = 0
+            for phys, length, is_shared in ext:
+                if is_shared and shared is not None and len(shared) and len(shared) % SHARED_COMPACT == 0:
+                    _merge(shared)  # every SHARED_COMPACT new pieces
+                if is_shared and shared is not None and len(shared) < SHARED_MAX:
+                    if shared and shared[-1][2] == tag and shared[-1][1] == phys:  # the next block on disk
+                        shared[-1] = (shared[-1][0], phys + length, tag)
+                    else:
+                        shared.append((phys, phys + length, tag))
+                else:
+                    own += length
+            return own
+        if st.st_blocks * 512 >= size // 2:  # hardly any holes (or only compression): not worth the seeks
+            return size
+        return _seek_data(fd, size)
+    except (OSError, AttributeError):  # no SEEK_DATA here: the size as it was
+        return size
+    finally:
+        os.close(fd)
+
+
+def _merge(shared):
+    """Overlapping and touching pieces become one, with the folder of the first: the same bytes, fewer pieces."""
+    shared.sort(key=lambda x: (x[0], -x[1]))
+    out = []
+    for start, end, tag in shared:
+        if out and start <= out[-1][1]:
+            if end > out[-1][1]:
+                out[-1] = (out[-1][0], end, out[-1][2])
+        else:
+            out.append((start, end, tag))
+    shared[:] = out
+
+
+def shared_once(shared, sizes):
+    """Adds every shared block once to sizes, to the folder that holds the first copy of it (by place on disk)."""
+    shared.sort(key=lambda x: (x[0], -x[1]))
+    covered = -1
+    for start, end, tag in shared:
+        new = end - max(start, covered)
+        if new > 0:
+            sizes[tag] = sizes.get(tag, 0) + new
+            covered = end
+    shared.clear()
 
 
 def tree_size(root, record=None, depth=0, skips=None):
-    """What a backup of root would read: the size of its files, without folders a backup skips (our own data
+    """What a backup of root would store: the size of its files, without folders a backup skips (our own data
     folder, a seed, anything holding DATA_MARKER), without ZFS's .zfs snapshot folder, and with `skips`
-    (Skips) without what restic leaves out. With `record`, also fills record[folder] with the size of every
+    (Skips) without what restic leaves out. Holes in sparse files do not count, blocks that files share on
+    btrfs count once (see data_size). With `record`, also fills record[folder] with the size of every
     folder up to `depth` levels below root (one walk for a whole tree)."""
     root = os.path.normpath(root)
     base = root.count(os.sep)
     sizes = {}
+    shared = []
     for cur, dirs, files in os.walk(root):
         if DATA_MARKER in files or SEED_MARKER in files or (skips and skips.cache_dir(cur, files)):
             dirs[:] = []
@@ -395,11 +511,12 @@ def tree_size(root, record=None, depth=0, skips=None):
                 st = os.lstat(p)
             except OSError:
                 continue
-            n += skips.file_size(p, st) if skips else st.st_size
+            n += skips.file_size(p, st, shared, bucket) if skips else data_size(p, st, shared, bucket)
         sizes[bucket] = sizes.get(bucket, 0) + n
         if level < depth:  # folders skipped below still show, as 0
             for d in dirs:
                 sizes.setdefault(os.path.join(cur, d), 0)
+    shared_once(shared, sizes)
     for folder in sorted(sizes, key=lambda p: -p.count(os.sep)):  # add every folder to its parent
         if folder != root:
             sizes[os.path.dirname(folder)] += sizes[folder]
