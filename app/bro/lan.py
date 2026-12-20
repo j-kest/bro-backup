@@ -1,6 +1,6 @@
-# version : 1.3.0
+# version : 1.3.1
 # created by : JK and CF
-# last edited : 19/12/2026
+# last edited : 20/12/2026
 # Name : bro-backup (bro/lan.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -28,7 +28,7 @@ import socket
 
 
 from .core import (IROH_DATA_PORT, IROH_PAIR_PORT, IROH_RELAYS, UI_PORT, iso, load_state, log, my_tickets, mutate,
-                   notify, now, settings)
+                   notify, now, parse, settings)
 
 ENV = "BRO_LAN_ADDRS"
 MAX_ADDRS = 4
@@ -208,6 +208,10 @@ def clean_peer_ticket(ticket):
 CHECK_PATH = "/lan-check"
 _secret = secrets.token_bytes(32)  # new at every start: an answer from an older copy of the app does not count
 FAILS_TO_WARN = 2  # two checks in a row (about 20 minutes): a reboot of the switch is no reason for an alarm
+# The web port as published on the NAS ("9484:8484" in the compose file: 9484). The check asks the NAS on that port.
+HOST_PORT = int(os.environ.get("UI_HOST_PORT") or UI_PORT)
+SEEN_VALID = 24 * 3600  # you opened this page through the address less than a day ago: it is this NAS
+_seen_mem = {}  # ip -> time last written, so a page load does not write the state every time
 
 
 def proof(nonce):
@@ -251,8 +255,46 @@ def probe(ip, port=UI_PORT, timeout=5):
     return "other", "another device answers"
 
 
+def _recent(stamp, seconds):
+    try:
+        return stamp and (now() - parse(stamp)).total_seconds() < seconds
+    except (TypeError, ValueError):
+        return False
+
+
+def seen_in_browser(host, https=False):
+    """A logged-in page was opened through this Host ("192.168.0.6:8484"). When that address is in Settings, it
+    is this NAS beyond doubt, and the port is the one the NAS publishes. Remembered, so check() trusts it even
+    where the app cannot ask itself through the NAS (a firewall on the NAS that blocks the Docker network)."""
+    host = str(host or "").strip()
+    m = re.match(r"^\[?([0-9a-fA-F:.]+?)\]?(?::([0-9]{1,5}))?$", host)
+    if not m:
+        return
+    try:
+        ip = str(ipaddress.ip_address(m.group(1)))
+    except ValueError:
+        return
+    port = int(m.group(2)) if m.group(2) else None
+    t = now().timestamp()
+    if t - _seen_mem.get(ip, 0) < 300 or ip not in configured():
+        return
+    _seen_mem[ip] = t
+    with mutate() as st:
+        checks = st.setdefault("lan_check", {})
+        c = dict(checks.get(ip) or {})
+        c.update(state="ok", detail="you opened this page through it", at=iso(now()), seen_at=iso(now()), fails=0)
+        c.pop("warned", None)
+        if port and not https and 0 < port < 65536 and not c.get("ok_at"):
+            c["port"] = port  # only when the app could not ask itself yet: a working port stays
+        checks[ip] = c
+
+
 def check():
-    """Check every address in Settings, Local network. Warns once per address that stops being this NAS."""
+    """Check every address in Settings, Local network. Warns once per address that stops being this NAS.
+
+    An address is only called "gone" when the check is known to work on this NAS: the app reached its own page
+    through the NAS (the Docker gateway), or earlier through that very address. Otherwise a firewall on the NAS,
+    another published port or Docker's own rules could make every address look gone (a false alarm)."""
     ips = configured()
     st = load_state()
     old = st.get("lan_check") or {}
@@ -265,19 +307,22 @@ def check():
     out = {}
     for ip in ips:
         prev = dict(old.get(ip) or {})
-        kind, detail = probe(ip)
-        if kind == "refused":  # something is there: wrong only if this NAS would have answered on that port
-            if gw_ok is None:
-                gw = gateway()
-                gw_ok = bool(gw) and probe(gw)[0] == "ok"
-            if not (gw_ok or prev.get("ok_at")):
-                kind = "unknown"
+        port = int(prev.get("port") or HOST_PORT)
+        kind, detail = probe(ip, port)
         if kind == "ok":
-            out[ip] = {"state": "ok", "ok_at": iso(now()), "at": iso(now())}
+            out[ip] = dict(prev, state="ok", detail="this NAS", ok_at=iso(now()), at=iso(now()),
+                           fails=0)
+            out[ip].pop("warned", None)
             if prev.get("warned"):
                 log.info("The address %s reaches this NAS again", ip)
             continue
-        if kind == "unknown":
+        if _recent(prev.get("seen_at"), SEEN_VALID):  # opened in the browser through it: this NAS, whatever we see
+            out[ip] = dict(prev, state="ok", detail="you opened this page through it", at=iso(now()), fails=0)
+            continue
+        if gw_ok is None:
+            gw = gateway()
+            gw_ok = bool(gw) and probe(gw, port)[0] == "ok"
+        if not (gw_ok or prev.get("ok_at")):  # this NAS cannot ask itself: no way to tell, so no alarm
             out[ip] = dict(prev, state="unknown", detail=detail, at=iso(now()), fails=0)
             continue
         fails = int(prev.get("fails") or 0) + 1
@@ -291,6 +336,10 @@ def check():
                    "try the old address, and backups over it can get stuck. Fill in the new address of this NAS "
                    "under Settings, Local network.")
     with mutate() as st2:
+        cur = st2.get("lan_check") or {}
+        for ip, c in out.items():  # a page opened through the address while we checked wins
+            if _recent((cur.get(ip) or {}).get("seen_at"), 60) and c.get("state") != "ok":
+                out[ip] = dict(cur[ip])
         st2["lan_check"] = out
     return out
 

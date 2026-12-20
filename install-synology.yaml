@@ -10,6 +10,8 @@ services:
       TZ: Europe/Brussels
       # This NAS's address on your network: bros on the same network connect directly, not via a relay
       BRO_LAN_ADDRS: "192.168.1.10"
+      # Only when you publish the web page on another port than 8484 (e.g. "9484:8484"): that port
+      # UI_HOST_PORT: "9484"
       # With the scheduled task from the README (Updating), the overview gets an "Install update" button
       # BRO_UPDATER: "synology-task"
     ports:

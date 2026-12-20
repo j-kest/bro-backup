@@ -60,6 +60,7 @@ class Probe(unittest.TestCase):
 class Check(unittest.TestCase):
     def setUp(self):
         _env.reset()
+        lan._seen_mem.clear()
         with core.mutate() as st:
             st["settings"]["lan_addrs"] = ["192.168.0.32"]
         self.notes = []
@@ -95,6 +96,35 @@ class Check(unittest.TestCase):
             out = self.run_with(("refused", "nothing answers on port 8484"), gateway="refused")
         self.assertEqual(out["192.168.0.32"]["state"], "unknown")  # maybe another port is published
         self.assertEqual(self.notes, [])
+
+    def test_no_alarm_when_a_firewall_blocks_the_check(self):
+        # A firewall on the NAS (Synology) that drops the Docker network: through the gateway no answer either
+        for _ in range(3):
+            out = self.run_with(("none", "no answer"), gateway="none")
+        self.assertEqual(out["192.168.0.32"]["state"], "unknown")
+        self.assertEqual(self.notes, [])
+
+    def test_opened_in_the_browser_is_this_nas(self):
+        lan.seen_in_browser("192.168.0.32:9484")
+        for _ in range(3):
+            out = self.run_with(("none", "no answer"))  # even with a gateway that answers
+        self.assertEqual(out["192.168.0.32"]["state"], "ok")
+        self.assertEqual(lan.stale(), [])
+        self.assertEqual(self.notes, [])
+
+    def test_learned_port_is_asked(self):
+        lan._seen_mem.clear()
+        lan.seen_in_browser("192.168.0.32:9484")
+        ports = []
+        with mock.patch.object(lan, "probe", lambda ip, port=None, **k: (ports.append(port), ("ok", ""))[1]):
+            lan.check()
+        self.assertEqual(ports, [9484])
+
+    def test_other_address_in_the_browser_changes_nothing(self):
+        lan._seen_mem.clear()
+        lan.seen_in_browser("nas.local:8484")
+        lan.seen_in_browser("192.168.0.99:8484")
+        self.assertEqual(core.load_state().get("lan_check") or {}, {})
 
     def test_overview_banner(self):
         with core.mutate() as st:

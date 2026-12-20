@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.4.3
+# version : 1.4.4
 # created by : JK and CF
-# last edited : 14/12/2026
+# last edited : 20/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -272,6 +272,7 @@ def compose(pool, nas_mounts, port, tz="UTC", lan_ips=(), https_port=8443):
         *(["      BRO_UPDATER: \"truenas-cron\""] if UPDATER else []),  # the cron job installs requested updates
         *([f"      BRO_LAN_ADDRS: \"{','.join(lan_ips[:4])}\""] if lan_ips else []),  # bros on your network: direct
         *([f"      HTTPS_HOST_PORT: \"{https_port}\""] if https_port != 8443 else []),  # for the links in the app
+        *([f"      UI_HOST_PORT: \"{port}\""] if port != 8484 else []),  # for the address check
         "    ports:",
         f"      - \"{port}:8484\"",
         f"      - \"{https_port}:8443\"",  # the same page over https

@@ -1,6 +1,6 @@
-# version : 1.8.0
+# version : 1.8.1
 # created by : JK and CF
-# last edited : 19/12/2026
+# last edited : 20/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -224,6 +224,11 @@ def guard():
             session["seen"] = t  # the page polling by itself is no activity: an open tab still logs out
     if request.path != "/login" and not session.get("ok"):
         return redirect(url_for("login"))
+    if session.get("ok"):  # opened through an address in Settings: that one is this NAS
+        try:
+            lan.seen_in_browser(request.host, https=request.is_secure)
+        except Exception as e:  # never in the way of a page
+            log.info("Address check from the browser failed: %s", e)
     return None
 
 
