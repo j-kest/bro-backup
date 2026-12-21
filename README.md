@@ -387,14 +387,14 @@ The copy is made in a safe order (versions before data), so every version on the
 | App (Python/Flask) | Wizard, dashboard, schedule, pairing, seed, import, recovery, notifications. Manages the parts below. |
 | restic 0.20.0 | Encrypts and deduplicates your data before it leaves |
 | rest-server 0.15.0 | Receives your bros' backups, each in its own private repository |
-| dumbpipe 0.40.3 (iroh) | Connection by key, with NAT hole punching and a relay as fallback |
+| dumbpipe 0.40.4 (iroh) | Connection by key, with NAT hole punching and a relay as fallback |
 
 Binaries are pinned by version and SHA256 in the Dockerfile.
 
 ## Security
 
 - **Data**: encrypted client-side by restic. Your bro only sees encrypted blocks.
-- **Transport**: QUIC with endpoint keys (iroh). When the connection falls back to a relay, it only forwards encrypted packets.
+- **Transport**: QUIC with endpoint keys (iroh). Since 1.14.2 the key exchange is post-quantum hybrid (X25519MLKEM768) when both bros run 1.14.2 or newer, else X25519. When the connection falls back to a relay, it only forwards encrypted packets.
 - **Pairing codes**: single use. The password inside the code is rotated after pairing, and it opens nothing until the bro has used the code: no rest-server login and no pairing API calls.
 - **Key copies at your bros**: AES-256-GCM with a key derived from your recovery code (scrypt, 160 bits of entropy). Fetching one requires a help code your bro creates.
 - **Web UI**: password (scrypt), optional two-step login with an authenticator app (TOTP), CSRF token, LAN only (port 8484). The session cookie only carries a random id: logins live inside the app, so logging out ends a login for real, changing the password or turning on two-step login logs out your other devices, and a restart of the app logs everybody out. After 5 wrong logins from one address it is blocked for 15 minutes and you get a notification. You are logged out after 60 minutes without activity and always after 12 hours. Security headers stop the page from being framed by other sites. The pairing API and rest-server only listen on 127.0.0.1 inside the container.
@@ -551,7 +551,7 @@ After an update everyone has to log in again.
 
 dumbpipe uses the public relays of n0, the company behind iroh. n0 calls them "suitable for development and testing", rate-limited and without uptime guarantees ([iroh docs](https://docs.iroh.computer/concepts/relays)). Most connections do not need them: according to the same page, about 9 in 10 network situations allow a direct connection, and the relay is only a fallback. Your data stays encrypted end to end, so the risk is availability and speed, not privacy.
 
-**Your own relay** is possible with iroh (the open source `iroh-relay` server with a domain name and Let's Encrypt, see [self-hosting](https://docs.iroh.computer/iroh-services/relays/self-hosted.md)), but dumbpipe 0.40.3 cannot use it yet: it has no option to choose a relay. Two pull requests that add one are open upstream ([#105](https://github.com/n0-computer/dumbpipe/pull/105), [#121](https://github.com/n0-computer/dumbpipe/pull/121)). When dumbpipe gets that option, BRO Backup will get a relay setting.
+**Your own relay** is possible with iroh (the open source `iroh-relay` server with a domain name and Let's Encrypt, see [self-hosting](https://docs.iroh.computer/iroh-services/relays/self-hosted.md)), but dumbpipe 0.40.4 cannot use it yet: it has no option to choose a relay. Two pull requests that add one are open upstream ([#105](https://github.com/n0-computer/dumbpipe/pull/105), [#121](https://github.com/n0-computer/dumbpipe/pull/121)). When dumbpipe gets that option, BRO Backup will get a relay setting.
 
 Until then, the surest way around the relays is a direct connection: forward UDP ports 7841 and 7842 on the router to the NAS and add `"7841:7841/udp"` and `"7842:7842/udp"` under `ports`. **Speed** next to a bro shows whether the connection is direct or via relay.
 

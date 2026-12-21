@@ -6,7 +6,7 @@ The BRO Backup Docker image contains the following third-party software. Their l
 |---|---|---|---|
 | restic | 0.20.0 | BSD-2-Clause | https://github.com/restic/restic |
 | rest-server | 0.15.0 | BSD-2-Clause | https://github.com/restic/rest-server |
-| dumbpipe (iroh) | 0.40.3 | MIT OR Apache-2.0 (used here under MIT) | https://github.com/n0-computer/dumbpipe |
+| dumbpipe (iroh) | 0.40.4 | MIT OR Apache-2.0 (used here under MIT) | https://github.com/n0-computer/dumbpipe |
 | Flask, Werkzeug, Jinja2, MarkupSafe, itsdangerous, click | see requirements.txt | BSD-3-Clause | https://palletsprojects.com |
 | blinker | | MIT | https://github.com/pallets-eco/blinker |
 | waitress | | ZPL-2.1 | https://github.com/Pylons/waitress |

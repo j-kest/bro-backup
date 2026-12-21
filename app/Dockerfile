@@ -1,6 +1,6 @@
-# version : 0.13
+# version : 0.14
 # created by : JK and CF
-# last edited : 12/12/2026
+# last edited : 21/12/2026
 # Name : bro-backup (Dockerfile)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -15,7 +15,7 @@ FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15d
 ARG TARGETARCH
 ARG RESTIC_VERSION=0.20.0
 ARG REST_SERVER_VERSION=0.15.0
-ARG DUMBPIPE_VERSION=0.40.3
+ARG DUMBPIPE_VERSION=0.40.4
 
 RUN apk add --no-cache ca-certificates tzdata && \
     set -eux; \
@@ -23,7 +23,7 @@ RUN apk add --no-cache ca-certificates tzdata && \
       amd64) RA=amd64; DA=x86_64; \
              RESTIC_SHA=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
              RS_SHA=822e3d7211077305ec358a8c6548ef46307ae53f71bc6a4a6da72ac53e35e007; \
-             DP_SHA=c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445 ;; \
+             DP_SHA=579cca9f0a52fe5ffff4e5872afa70c5d7c35f9400e271d5fdfc2f2eb0799d46 ;; \
       *) echo "BRO Backup runs on x86-64 (amd64) only, not on ${TARGETARCH}"; exit 1 ;; \
     esac; \
     cd /tmp; \
