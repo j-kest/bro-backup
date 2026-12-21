@@ -5,7 +5,6 @@ import os
 import shutil
 import tempfile
 import threading
-import time
 import unittest
 import xml.dom.minidom
 from unittest import mock
