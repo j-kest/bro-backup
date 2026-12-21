@@ -83,4 +83,33 @@
   <h2>The bro-backup folder on this NAS</h2>
   {% if own %}{{ own|safe }}{% else %}<p class="muted">A chart appears after a few days: it is measured once a day.</p>{% endif %}
 </section>
+
+<section id="temps">
+  <h2>Disk temperatures</h2>
+  {% if not temp.found %}
+    <p class="muted">Not supported on this NAS: its system does not show disk temperatures to apps (Synology DSM, for example).</p>
+  {% elif not temp.on %}
+    <p class="muted">Off. Turn it on under <a href="{{ url_for('settings_page') }}#disk-temps">Settings, System</a>.</p>
+  {% else %}
+    <nav class="ranges" aria-label="Period" style="display:flex; gap:12px; margin:0 0 8px">
+      {% for d, label in temp.ranges.items() %}
+        {% if d == temp.days %}<strong aria-current="true">{{ label }}</strong>
+        {% else %}<a href="{{ url_for('stats_page', temp=d) }}#temps">{{ label }}</a>{% endif %}
+      {% endfor %}
+    </nav>
+    <p class="muted" style="display:flex; flex-wrap:wrap; gap:16px; margin:0 0 4px; align-items:center">
+      <span><svg width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><rect width="14" height="14" fill="var(--accent)" fill-opacity="0.16" stroke="var(--line)"/></svg> your backup to a bro</span>
+      <span><svg width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><defs><pattern id="hatch-legend" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--muted)" stroke-width="2" stroke-opacity="0.45"/></pattern></defs><rect width="14" height="14" fill="url(#hatch-legend)" stroke="var(--line)"/></svg> a bro sends data here</span>
+    </p>
+    {% for x in temp.disks %}
+      <h3 style="font-size:15px; margin:12px 0 4px">{{ x.name }} <span class="muted" style="font-weight:normal">{{ x.model or x.kind }}{% if not x.here %}, not found anymore{% endif %}</span>
+        <span style="float:right; font-weight:normal">{{ x.now|round|int }} °C <span class="muted">now, hottest {{ x.hottest|round|int }} °C, notify above {{ x.limit|round|int }} °C</span></span></h3>
+      {% if x.chart %}{{ x.chart|safe }}{% else %}<p class="muted">The chart appears after the second measurement (every 10 minutes).</p>{% endif %}
+    {% else %}
+      <p class="muted">Found {{ temp.found|map(attribute='name')|join(', ') }}. The first measurement follows within 10 minutes, the chart after the second.</p>
+    {% endfor %}
+    {% if temp.disks %}<p class="muted" style="margin:8px 0 0">Measured every 10 minutes; after 7 days only the hottest of each hour is kept, for 30 days.
+      Hover over the chart for the temperature and what ran at that moment.</p>{% endif %}
+  {% endif %}
+</section>
 {% endblock %}

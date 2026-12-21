@@ -1,6 +1,6 @@
-# version : 1.8.0
+# version : 1.9.0
 # created by : JK and CF
-# last edited : 19/12/2026
+# last edited : 21/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from . import alarm, backup, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, updates, urbackup
+from . import alarm, backup, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, temps, updates, urbackup
 from .core import (
     receive_only,
     CODE_DAYS,
@@ -207,6 +207,10 @@ def scheduler():
                     urbackup.check()
                     m365_secret_check()
                     readonly_check()
+                try:
+                    temps.sample()  # every 10 minutes; nothing when the kernel shows no disk temperatures
+                except Exception as e:
+                    log.exception("Disk temperatures: %s", e)
                 if reports.report_due(s):
                     with mutate() as st2:
                         st2["settings"]["last_report"] = iso(now())

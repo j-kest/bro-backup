@@ -267,6 +267,18 @@
       </select></label>
     <p class="muted">On a phone every choice looks the same.</p>
   </section>
+  <section data-tab="system" id="disk-temps">
+    <h2>Disk temperatures</h2>
+    <label class="check"><input type="checkbox" name="disk_temps" value="1" {{ 'checked' if s.get('disk_temps', True) }}>
+      Measure the temperature of the disks every 10 minutes <span class="muted">(chart under <a href="{{ url_for('stats_page') }}#temps">Statistics</a>)</span></label>
+    <label>Notify when a disk is hotter than (°C, 0 = automatic)
+      <input type="number" name="temp_alert_c" min="0" max="99" value="{{ s.get('temp_alert_c', 0) }}" style="max-width:120px; display:block"></label>
+    <p class="muted">Automatic: 5 °C below the maximum the disk itself gives, else 55 °C for a disk and 70 °C for an NVMe drive.
+      One notification, a reminder after a day when it stays hot.</p>
+    <p class="muted">{% if temp_disks %}Found: {{ temp_disks|join(', ') }}.
+      On some disks reading the temperature restarts the wait before they spin down, so with spin-down on, they may sleep less.
+      {% else %}Not supported on this NAS: its system does not show disk temperatures to apps (Synology DSM, for example).{% endif %}</p>
+  </section>
   <section data-tab="system">
     <h2>Password and two-step login</h2>
     <p>Change your password and turn on two-step login under <a href="{{ url_for('security_page') }}">Security</a>.</p>

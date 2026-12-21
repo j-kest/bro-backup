@@ -40,6 +40,14 @@ class KeepsTheForm(FormBase):
         self.assertEqual(core.settings()["smtp_host"], "smtp.example.org")
         self.assertEqual(core.settings()["smtp_password"], "typed-mail-pw")
 
+    def test_disk_temperatures_on_and_off(self):
+        self.assertTrue(core.settings()["disk_temps"])  # on by default
+        self.post("/settings", current_pw=PW)
+        self.assertFalse(core.settings()["disk_temps"])
+        self.post("/settings", current_pw=PW, disk_temps="1", temp_alert_c="52")
+        self.assertTrue(core.settings()["disk_temps"])
+        self.assertEqual(core.settings()["temp_alert_c"], 52)
+
     def test_an_early_problem_still_keeps_the_later_fields(self):
         r = self.post("/settings", ntfy_url="http://ntfy.example.org/x", ntfy_token="tok", current_pw=PW)
         page = r.get_data(as_text=True)

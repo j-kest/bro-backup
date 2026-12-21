@@ -323,6 +323,7 @@ With more than one bro, the scheduled backups run **one after the other** by def
 - per bro: how many backups succeeded in the last 30 days, the average duration, the last failure, how the connection went (direct, local network or via relay), and what compression and deduplication save (measured weekly);
 - which folders grow most: what each folder really sent to your bros in the last 30 days;
 - per bro that backs up to you: the space he uses over time.
+- disk temperatures: every disk over the last 24 hours, 7 or 30 days, with the periods your backups ran and bros sent data to you behind the line, so you see whether a backup makes the disks warm. Measured every 10 minutes (turn it off under Settings, System). You get a notification when a disk gets too hot: 5 °C below the maximum the disk itself gives, else 55 °C (70 °C for NVMe), or your own limit under Settings. It needs nothing extra: the app reads what the kernel shows in /sys. That works on TrueNAS SCALE 25.10; Synology DSM mostly shows no disk temperatures to apps, and then the page says "Not supported on this NAS".
 
 The **History** of a bro adds the upload speed per backup. Growth needs a few days of history before it shows.
 

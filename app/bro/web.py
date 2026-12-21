@@ -1,6 +1,6 @@
-# version : 1.8.3
+# version : 1.9.0
 # created by : JK and CF
-# last edited : 20/12/2026
+# last edited : 21/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -46,6 +46,7 @@ from . import (
     space,
     speed,
     stats,
+    temps,
     tls,
     updates,
     urbackup,
@@ -1319,6 +1320,8 @@ def _read_settings_fields(s, f, problems):
     end = int(f.get("backup_end_hour", -1))
     s["backup_end_hour"] = end if 0 <= end <= 23 and end != s["backup_hour"] else -1
     s["backups_one_by_one"] = f.get("backups_one_by_one") == "1"
+    s["disk_temps"] = f.get("disk_temps") == "1"
+    s["temp_alert_c"] = min(99, max(0, int(f.get("temp_alert_c") or 0)))
     s["smtp_host"] = f.get("smtp_host", "").strip()
     s["smtp_port"] = min(65535, max(1, int(f.get("smtp_port") or 587)))
     s["smtp_security"] = f.get("smtp_security") if f.get("smtp_security") in SMTP_SECURITY else "starttls"
@@ -1382,7 +1385,7 @@ def _render_settings(draft=None, typed=None):
     resp = make_response(render_template(
         "settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=s,
         saved=st["settings"],  # what is stored: for "set" and "Remove the saved ...", not what was just typed
-        https=tls.info(),
+        https=tls.info(), temp_disks=[f"{x['name']} ({x['model'] or x['kind']})" for x in temps.find_disks()],
         typed=typed or {}, unsaved=draft is not None, folders=nas.list_folders(), ub=urbackup.status(st),
         lan_addrs=lan.configured(s), lan_check=st.get("lan_check") or {},
         kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),
@@ -1479,7 +1482,22 @@ def stats_page():
     return render_template("stats.html", tot=stats.totals(st), fc=stats.forecasts(st), bros=bros, recv=recv,
                            folders=folders[:12], folder_max=max([f["bytes"] for f in folders] + [1]),
                            own=charts.line(st.get("space_history") or [], "v", human_bytes, "Used in the bro-backup folder"),
-                           soon=stats.SOON_DAYS, trend=stats.TREND_DAYS, now_=now())
+                           soon=stats.SOON_DAYS, trend=stats.TREND_DAYS, now_=now(), temp=_temp_charts(st))
+
+
+def _temp_charts(st):
+    """The disk temperature section of the statistics page: a chart per disk over the range picked with ?temp=."""
+    days = request.args.get("temp", type=int)
+    days = days if days in temps.RANGES else 1
+    out = {"days": days, "ranges": temps.RANGES, "on": temps.enabled(st["settings"]), "found": temps.find_disks()}
+    if not out["on"] or not out["found"]:
+        return out
+    h = temps.history(days, st)
+    out["bands"] = h["bands"]
+    out["disks"] = [dict(x, limit=temps.alert_limit(x, st["settings"]), chart=charts.temps(x["samples"], h["bands"], h["start"], h["end"],
+                                                 f"Temperature of {x['name']}", limit=x.get("max"), chart_id=f"t{i}"))
+                    for i, x in enumerate(h["disks"])]
+    return out
 
 
 @app.post("/dest/<dest_id>/reset-runs")

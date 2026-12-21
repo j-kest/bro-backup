@@ -1,6 +1,6 @@
-# version : 1.13.4
+# version : 1.14.0
 # created by : JK and CF
-# last edited : 20/12/2026
+# last edited : 21/12/2026
 # Name : bro-backup (bro/core.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -30,7 +30,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.13.4"
+VERSION = "1.14.0"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -80,7 +80,8 @@ DEFAULT_SETTINGS = {"name": "", "pw_hash": "", "sources": [], "backup_hour": 2,
                     "exclude_defaults": True, "exclude_nextcloud_previews": True, "exclude_abb_virtual": True, "excludes": [], "exclude_larger_gb": 0,
                     "report_day": 0, "page_width": "normal", "alert_receivers": True, "update_check": True, "ransomware_watch": True,
                     "lan_addrs": None, "mail_method": "smtp", "m365_tenant": "", "m365_client_id": "",
-                    "m365_secret": "", "m365_sender": "", "m365_secret_expires": "", "receive_only": False}
+                    "m365_secret": "", "m365_sender": "", "m365_secret_expires": "", "receive_only": False,
+                    "disk_temps": True, "temp_alert_c": 0}
 # Junk most people never want in a backup: OS thumbnails and trash, Synology system folders,
 # Office lock files and temporary files
 DEFAULT_EXCLUDES = ["Thumbs.db", "desktop.ini", ".DS_Store", "._*", "@eaDir", "#recycle", "#snapshot",
