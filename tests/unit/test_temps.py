@@ -121,9 +121,19 @@ class Alerts(Base):
         self.assertEqual(temps.alert_limit(disk), 60)  # 5 below its own maximum of 65
         self.assertEqual(temps.alert_limit(nvme), 70)  # gives no maximum
         self.assertEqual(temps.alert_limit(dict(disk, max=None)), 55)
+        # Seagate Exos X20 reports a maximum of 40 °C and runs at 42 °C: not a limit to warn by
+        self.assertEqual(temps.alert_limit(dict(disk, max=40.0, crit=None)), 55)
+        self.assertEqual(temps.alert_limit(dict(disk, max=40.0, crit=70.0)), 65)
+        self.assertIsNone(temps.drive_max(dict(disk, max=40.0, crit=None)))
         with core.mutate() as st:
             st["settings"]["temp_alert_c"] = 50
         self.assertEqual(temps.alert_limit(disk), 50)
+
+    def test_seagate_at_42_says_nothing(self):
+        with open(os.path.join(self.root, "hwmon4", "temp1_max"), "w") as f:
+            f.write("40000\n")
+        self.heat(42000)
+        self.assertEqual(self.sent, [])
 
     def test_once_then_daily_then_again_after_cooling(self):
         d = mk_dest("Bob")

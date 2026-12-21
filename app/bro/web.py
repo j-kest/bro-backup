@@ -1,4 +1,4 @@
-# version : 1.9.0
+# version : 1.9.1
 # created by : JK and CF
 # last edited : 21/12/2026
 # Name : bro-backup (bro/web.py)
@@ -1495,7 +1495,7 @@ def _temp_charts(st):
     h = temps.history(days, st)
     out["bands"] = h["bands"]
     out["disks"] = [dict(x, limit=temps.alert_limit(x, st["settings"]), chart=charts.temps(x["samples"], h["bands"], h["start"], h["end"],
-                                                 f"Temperature of {x['name']}", limit=x.get("max"), chart_id=f"t{i}"))
+                                                 f"Temperature of {x['name']}", limit=temps.drive_max(x), chart_id=f"t{i}"))
                     for i, x in enumerate(h["disks"])]
     return out
 

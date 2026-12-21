@@ -273,7 +273,7 @@
       Measure the temperature of the disks every 10 minutes <span class="muted">(chart under <a href="{{ url_for('stats_page') }}#temps">Statistics</a>)</span></label>
     <label>Notify when a disk is hotter than (°C, 0 = automatic)
       <input type="number" name="temp_alert_c" min="0" max="99" value="{{ s.get('temp_alert_c', 0) }}" style="max-width:120px; display:block"></label>
-    <p class="muted">Automatic: 5 °C below the maximum the disk itself gives, else 55 °C for a disk and 70 °C for an NVMe drive.
+    <p class="muted">Automatic: 5 °C below the maximum the disk itself gives (when that is 50 °C or more), else 55 °C for a disk and 70 °C for an NVMe drive.
       One notification, a reminder after a day when it stays hot.</p>
     <p class="muted">{% if temp_disks %}Found: {{ temp_disks|join(', ') }}.
       On some disks reading the temperature restarts the wait before they spin down, so with spin-down on, they may sleep less.

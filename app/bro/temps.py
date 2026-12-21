@@ -1,4 +1,4 @@
-# version : 1.0.0
+# version : 1.0.1
 # created by : JK and CF
 # last edited : 21/12/2026
 # Name : bro-backup (bro/temps.py)
@@ -29,7 +29,8 @@ FULL_DAYS = 7      # every sample kept this long
 KEEP_DAYS = 30     # after that one per hour, the hottest
 RANGES = {1: "24 hours", 7: "7 days", 30: "30 days"}
 ALERT_BELOW_MAX = 5           # automatic: notify this many degrees below the drive's own maximum
-ALERT_DEFAULT = {"disk": 55, "NVMe": 70}   # when the drive gives no maximum
+ALERT_DEFAULT = {"disk": 55, "NVMe": 70}   # when the drive gives no usable maximum
+PLAUSIBLE_MAX = (50, 100)     # a maximum outside this is not one to warn by: Seagate Exos disks report 40 °C
 ALERT_CLEAR = 3               # cooled this much below the limit: the next time is a new alert
 ALERT_AGAIN = datetime.timedelta(hours=24)  # still too hot: remind once a day
 
@@ -74,9 +75,11 @@ def find_disks(root=None):
             pass
         ident = _read(os.path.join(dev, "wwid")) or _read(os.path.join(dev, "serial"))
         model = " ".join(_read(os.path.join(dev, "model")).split())
-        mx = _read(os.path.join(h, "temp1_max"))
+        mx, crit = (_read(os.path.join(h, f"temp1_{k}")) for k in ("max", "crit"))
         out.append({"key": ident or name or e, "name": name or e, "model": model, "kind": DISK_DRIVERS[driver],
-                    "input": os.path.join(h, "temp1_input"), "max": int(mx) / 1000 if mx.lstrip("-").isdigit() else None})
+                    "input": os.path.join(h, "temp1_input"),
+                    "max": int(mx) / 1000 if mx.lstrip("-").isdigit() else None,
+                    "crit": int(crit) / 1000 if crit.lstrip("-").isdigit() else None})
     return out
 
 
@@ -141,14 +144,24 @@ def busy(st=None):
     return out, sorted(inc)
 
 
+def drive_max(disk):
+    """The drive's own maximum: its recommended maximum, else its critical limit, when that is a believable value
+    (from 50 to 100 °C). Seagate Exos X20 disks report a maximum of 40 °C while they run at 42 °C all day."""
+    for v in (disk.get("max"), disk.get("crit")):
+        if v and PLAUSIBLE_MAX[0] <= v <= PLAUSIBLE_MAX[1]:
+            return v
+    return None
+
+
 def alert_limit(disk, s=None):
     """The temperature above which we notify: the one in Settings, else 5 below the drive's own maximum, else
     55 °C for a disk and 70 °C for an NVMe drive."""
     own = int((s or settings()).get("temp_alert_c") or 0)
     if own > 0:
         return own
-    if disk.get("max"):
-        return disk["max"] - ALERT_BELOW_MAX
+    mx = drive_max(disk)
+    if mx:
+        return mx - ALERT_BELOW_MAX
     return ALERT_DEFAULT.get(disk.get("kind"), 55)
 
 
@@ -209,7 +222,7 @@ def sample(force=False):
     with _lock:
         d = _load()
         for x in disks:
-            d["disks"][x["key"]] = {k: x[k] for k in ("name", "model", "kind", "max")}
+            d["disks"][x["key"]] = {k: x[k] for k in ("name", "model", "kind", "max", "crit")}
         d["samples"] = compact(d["samples"] + [s], t)
         alerts = check_alerts(d, disks, s, t)
         try:
