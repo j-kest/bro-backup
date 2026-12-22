@@ -1,6 +1,6 @@
-# version : 0.14
+# version : 0.15
 # created by : JK and CF
-# last edited : 21/12/2026
+# last edited : 22/12/2026
 # Name : bro-backup (Dockerfile)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -10,7 +10,7 @@
 # Build from the repository root: docker build -f app/Dockerfile .
 
 # Pinned by digest (Dependabot proposes updates): the same base image on every build.
-FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 ARG TARGETARCH
 ARG RESTIC_VERSION=0.20.0

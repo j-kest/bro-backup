@@ -13,7 +13,7 @@ The BRO Backup Docker image contains the following third-party software. Their l
 | bcrypt | | Apache-2.0 | https://github.com/pyca/bcrypt |
 | cryptography | | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | segno (QR codes for two-step login) | see requirements.txt | BSD-3-Clause | https://github.com/heuer/segno |
-| Python (base image python:3.13-alpine) | 3.13 | PSF-2.0 | https://www.python.org |
+| Python (base image python:3.15-alpine) | 3.15 | PSF-2.0 | https://www.python.org |
 | Alpine Linux base packages (incl. busybox, musl) | | various, incl. GPL-2.0 and MIT | https://pkgs.alpinelinux.org |
 
 Source code of the Alpine packages is available at https://gitlab.alpinelinux.org/alpine/aports.
