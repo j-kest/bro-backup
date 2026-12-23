@@ -1,6 +1,6 @@
-# version : 1.8.0
+# version : 1.8.1
 # created by : JK and CF
-# last edited : 18/12/2026
+# last edited : 23/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -925,8 +925,7 @@ def run_backup(dest_id, scheduled=False):
                                  "path": (conn_paths.get(dest_id) or {}).get("type"),
                                  "alarm": bool(reasons)})
         record_run(dest_id, "ok")
-        if not parse((get_dest(dest_id) or {}).get("repo_stats", {}).get("at")) or \
-                now() - parse(get_dest(dest_id)["repo_stats"]["at"]) >= datetime.timedelta(days=7):
+        if stats_due(get_dest(dest_id) or {}):
             activity[dest_id] = "Measuring what compression and deduplication save"
             measure_repo(get_dest(dest_id), [x.get("snapshot_id") for x in sources_info])
 
@@ -957,8 +956,29 @@ def record_run(dest_id, outcome):
                 x["runs"] = (x.get("runs") or [])[-(RUNS_MAX - 1):] + [{"at": iso(now()), "outcome": outcome}]
 
 
+STATS_GROWTH = 1.1  # the backup at the bro grew by more than 10% since the last measurement: measure again
+
+
+def stats_due(d):
+    """Measure what compression and deduplication save again? Weekly, and right after the backup at the bro grew a
+    lot: otherwise the statistics show the old numbers next to the new space used for up to a week. The space is
+    compared, not only what the last backup sent, so a big backup that needed several nights counts in full."""
+    at = parse((d.get("repo_stats") or {}).get("at"))
+    if not at or now() - at >= datetime.timedelta(days=7):
+        return True
+
+    def size(h):  # "usage" is asked before a backup starts: what that backup sent comes on top
+        sent = h.get("sent")
+        return (h.get("usage") or 0) + ((h.get("added") or 0) if sent is None else sent)
+    hist = d.get("history") or []
+    before = [h for h in hist if (parse(h.get("at")) or now()) <= at]
+    if not before or before[-1] is hist[-1] or not before[-1].get("usage") or not hist[-1].get("usage"):
+        return False  # nothing to compare: the weekly measurement follows
+    return size(hist[-1]) > size(before[-1]) * STATS_GROWTH
+
+
 def measure_repo(d, snapshot_ids):
-    """Weekly: what the backup at the bro takes (packed and compressed) against the size of what it holds.
+    """Weekly, and after a big backup (stats_due): what the backup at the bro takes (packed and compressed) against the size of what it holds.
     Both come from the index (restic stats), so nothing big is downloaded."""
     def stats(*args):
         try:

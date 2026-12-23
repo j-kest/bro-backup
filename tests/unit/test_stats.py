@@ -91,6 +91,16 @@ class Recording(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in d["runs"]], ["ok", "failed"])
         self.assertEqual(d["history"][-1]["src_added"], {"photos": 12345})
 
+    def test_a_big_backup_is_measured_right_away(self):
+        core.update_dest(self.d["id"], remote_usage=1000 * GIB, repo_stats={"at": ago(2), "stored": 1, "files": 1},
+                         history=[{"at": ago(3), "usage": 1000 * GIB, "sent": 0}])
+        for sent, measured in ((GIB, 0), (500 * GIB, 1)):
+            with mock.patch.object(backup, "restic_backup", return_value=(
+                    {"data_added": sent, "data_added_packed": sent}, None, [item("photos", 1, 0, 1, "s2")])), \
+                    mock.patch.object(backup, "measure_repo") as m:
+                backup.run_backup(self.d["id"])
+            self.assertEqual(m.call_count, measured)
+
     def test_daily_samples(self):
         user, _ = mk_receiver("Carol")
         core.receive_stats[user] = {"usage": 5 * GIB}
@@ -101,6 +111,37 @@ class Recording(unittest.TestCase):
         self.assertEqual(len(st["space_history"]), 1)
 
 
+class MeasureAgain(unittest.TestCase):
+    """What compression saves is measured weekly, and right after the backup at the bro grew a lot."""
+    def dest(self, *history, at=2):
+        return {"repo_stats": {"at": ago(at), "stored": 1, "files": 1}, "history": list(history)}
+
+    def test_weekly(self):
+        self.assertTrue(backup.stats_due({}))
+        self.assertTrue(backup.stats_due(self.dest(at=8)))
+        self.assertFalse(backup.stats_due(self.dest(at=2)))
+
+    def test_one_big_backup(self):
+        before = {"at": ago(3), "usage": 1000 * GIB, "sent": 10 * GIB}
+        self.assertTrue(backup.stats_due(self.dest(before, {"at": ago(0), "usage": 1010 * GIB, "sent": 4000 * GIB})))
+        self.assertFalse(backup.stats_due(self.dest(before, {"at": ago(0), "usage": 1010 * GIB, "sent": 20 * GIB})))
+
+    def test_big_backup_over_several_nights(self):
+        # the interrupted nights are not in the history: the last run sent little, the space used tells
+        self.assertTrue(backup.stats_due(self.dest({"at": ago(3), "usage": 1000 * GIB, "sent": 0},
+                                                   {"at": ago(0), "usage": 5000 * GIB, "sent": GIB})))
+
+    def test_small_backups_add_up(self):
+        days = [{"at": ago(4 - i), "usage": (200 + 6 * i) * GIB, "added": 6 * GIB} for i in range(5)]
+        self.assertFalse(backup.stats_due(self.dest(*days[:4], at=2.5)))
+        self.assertTrue(backup.stats_due(self.dest(*days, at=3.5)))
+
+    def test_bro_that_gives_no_usage(self):
+        self.assertFalse(backup.stats_due(self.dest({"at": ago(3), "usage": None, "sent": 0},
+                                                    {"at": ago(0), "usage": None, "sent": 900 * GIB})))
+
+
+
 class Page(WebBase):
     def test_page_renders(self):
         self.login()
@@ -108,9 +149,10 @@ class Page(WebBase):
         core.update_dest(d["id"], remote_quota_gib=100, remote_usage=85 * GIB,
                          runs=[{"at": ago(1), "outcome": "ok"}],
                          history=[{"at": ago(10 - i), "usage": (75 + i) * GIB, "added": GIB, "seconds": 100,
-                                   "path": "lan", "src_added": {"photos": GIB}} for i in range(11)])
+                                   "path": "lan", "src_added": {"photos": GIB}} for i in range(11)],
+                         repo_stats={"at": "2026-12-16T03:12:00+00:00", "stored": 60 * GIB, "files": 100 * GIB})
         page = self.c.get("/stats").get_data(as_text=True)
-        for text in ("When space runs out", "Your space at Bob", "100%", "local network 100%", "photos", "around"):
+        for text in ("When space runs out", "Your space at Bob", "100%", "local network 100%", "photos", "around", "measured 2026-12-16"):
             self.assertIn(text, page)
         self.assertIn("Upload speed per backup", self.c.get(f"/dest/{d['id']}/history").get_data(as_text=True))
 
