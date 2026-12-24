@@ -1,6 +1,6 @@
-# version : 1.14.4
+# version : 1.14.5
 # created by : JK and CF
-# last edited : 23/12/2026
+# last edited : 24/12/2026
 # Name : bro-backup (bro/core.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -30,7 +30,7 @@ from collections import deque
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-VERSION = "1.14.4"
+VERSION = "1.14.5"
 # AGPL-3.0 section 13: users interacting over a network must be able to get the source.
 # Change this when you run a modified version.
 SOURCE_URL = os.environ.get("SOURCE_URL", "https://github.com/j-kest/bro-backup")
@@ -61,6 +61,7 @@ DUMBPIPE = os.environ.get("DUMBPIPE_BIN", "dumbpipe")
 GIB = 1024 ** 3
 CODE_DAYS = 7
 SEED_MARKER = "bro-seed.json"
+DATA_ID_FILE = ".bro-data-id"  # says that the real data folder is mounted, see server.data_folder_problem
 DATA_MARKER = ".bro-backup-data"  # any folder containing this file is never backed up
 SKIP_DIRS = {"ix-apps", ".ix-apps", "ix-applications", ".system", "lost+found", ".zfs"}
 RETENTION_PRESETS = {

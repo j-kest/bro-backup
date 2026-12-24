@@ -1,6 +1,6 @@
-# version : 1.1.0
+# version : 1.2.0
 # created by : JK and CF
-# last edited : 12/11/2026
+# last edited : 24/12/2026
 # Name : bro-backup (bro/kept.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -18,10 +18,17 @@ new files under a temporary name first, so a kept file cannot be damaged through
   kept/<user>/live/...            second names of the files that exist now
   kept/<user>/gone/<yyyy-mm-dd>/  files the bro deleted on that day
 
+  kept/<user>/replaced/<day>/     a config file that "Put back" took out of his backup
+
+The config file is the exception: its name is not the checksum of what is in it, so rest-server cannot check it
+and a stolen login can delete it and send another one. A bro's own NAS never does that. So the oldest config kept is
+the good one, and "Put back" puts it back over what is there now.
+
 Lock files are left out: restic makes and removes those all the time."""
 
 import datetime
 import errno
+import filecmp
 import os
 import shutil
 import threading
@@ -29,6 +36,7 @@ import threading
 from .core import DATA_DIR, RECEIVE_DIR, human_bytes, iso, load_state, log, mutate, notify, now, settings
 
 KEPT_DIR = os.path.join(DATA_DIR, "kept")
+CONFIG = "config"
 PARTS = ("keys", "snapshots", "index", "data")
 TEMP_SUFFIX = ".rest-server-temp"
 DEFAULT_DAYS = 7
@@ -73,12 +81,16 @@ def _move(src, dst):
     os.replace(src, dst)
 
 
-def _gone_days(user):
-    base = os.path.join(KEPT_DIR, user, "gone")
+def _days_in(user, part):
+    base = os.path.join(KEPT_DIR, user, part)
     try:
         return sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
     except OSError:
         return []
+
+
+def _gone_days(user):
+    return _days_in(user, "gone")
 
 
 def _measure(user, keep):
@@ -116,7 +128,11 @@ def sweep(user, today=None):
         gone = 0
         for rel, ino in live.items():
             if cur.get(rel) != ino:  # deleted, or deleted and sent again: the old data is kept either way
-                _move(os.path.join(live_dir, rel), os.path.join(gone_dir, rel))
+                kept_as = os.path.join(gone_dir, rel)
+                if rel == CONFIG and os.path.lexists(kept_as):  # replaced twice today: the first one is the good one
+                    os.remove(os.path.join(live_dir, rel))
+                else:
+                    _move(os.path.join(live_dir, rel), kept_as)
                 gone += 1
         for rel, ino in cur.items():
             if live.get(rel) == ino:
@@ -137,9 +153,10 @@ def sweep(user, today=None):
                 raise
         unsupported.clear()
         limit = (today - datetime.timedelta(days=keep)).isoformat()
-        for day in _gone_days(user):
-            if day <= limit:
-                shutil.rmtree(os.path.join(base, "gone", day), ignore_errors=True)
+        for part in ("gone", "replaced"):
+            for day in _days_in(user, part):
+                if day <= limit:
+                    shutil.rmtree(os.path.join(base, part, day), ignore_errors=True)
         _measure(user, keep)
     if gone >= MASS_MIN and gone > MASS_SHARE * len(live):
         _mass_deletion(user, gone, len(live))
@@ -175,14 +192,44 @@ def sweep_all():
             forget(user)  # his folder was deleted here on purpose: nothing to keep it for
 
 
+def _restore_config(user, src, base):
+    """The oldest config kept goes back, also over another one that is there now (see the top of this file). The one
+    it replaces is not thrown away: it moves to "replaced". Returns the bytes put back, or None."""
+    kept_ones = [p for p in (os.path.join(base, "gone", day, CONFIG) for day in _gone_days(user)) if os.path.isfile(p)]
+    if not kept_ones:
+        return None
+    good, dst = kept_ones[0], os.path.join(src, CONFIG)
+    if os.path.lexists(dst):
+        if filecmp.cmp(good, dst, shallow=False):
+            return None
+        aside = os.path.join(base, "replaced", datetime.date.today().isoformat(), CONFIG)
+        os.makedirs(os.path.dirname(aside), exist_ok=True)
+        if os.path.lexists(aside):
+            os.remove(aside)
+        os.link(dst, aside)
+        log.warning("The config file of the backup of %s was replaced by another one: the one from before is put back", user)
+    tmp = os.path.join(base, "config.tmp")
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    os.link(good, tmp)
+    os.replace(tmp, dst)  # in one step: his backup is never without a config
+    live = os.path.join(base, "live", CONFIG)
+    _move(good, live)
+    return os.lstat(live).st_size
+
+
 def restore(user):
     """Put back everything the bro deleted in the last days. Files that exist again are left alone:
-    rest-server checked those when they arrived. Returns (files, bytes)."""
+    rest-server checked those when they arrived (their name is their checksum). Only the config file has no such
+    check, see _restore_config. Returns (files, bytes)."""
     src, base = os.path.join(RECEIVE_DIR, user), os.path.join(KEPT_DIR, user)
     if not os.path.isdir(src):
         raise ValueError("This bro has no backup folder here any more.")
     files = size = 0
     with _lock:
+        config = _restore_config(user, src, base)
+        if config is not None:
+            files, size = 1, config
         for day in reversed(_gone_days(user)):  # newest first: the same name on an older day is the same data
             day_dir = os.path.join(base, "gone", day)
             for root, _dirs, names in os.walk(day_dir):

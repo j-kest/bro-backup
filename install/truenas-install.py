@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.4.4
+# version : 1.5.0
 # created by : JK and CF
-# last edited : 20/12/2026
+# last edited : 24/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -23,6 +23,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -223,6 +224,8 @@ def nas_ips():
 
 
 SETUP_CODE = secrets.token_urlsafe(12)  # only the link with this code opens the first-run setup
+DATA_ID = ""  # the id in the data folder and in the app's settings: see mark_data_folder
+DATA_ID_FILE = ".bro-data-id"
 UPDATER = False  # the cron job below is set up: the app may show "Install update"
 HTTPS_PORT = 8443  # the port on the NAS for the https page; the next free one when 8443 is taken
 UPDATE_JOB = "BRO Backup: install requested updates"
@@ -251,6 +254,41 @@ def ensure_update_job(pool):
         ok(f"Cron job '{UPDATE_JOB}' added (every 15 minutes)")
 
 
+def mark_data_folder(pool):
+    """The id that tells the app that its real data folder is mounted, not the empty folder that a locked dataset
+    leaves behind. It is in a file in the dataset and in the app's settings. An id that is there is kept.
+    The app can write in this folder and this runs as root: never follow a link, and take only a plain id."""
+    folder = f"/mnt/{pool}/{DATASET_NAME}"
+    if DRY:
+        return "0" * 32
+    if not os.path.ismount(folder):
+        raise ApiError(f"{folder} is not mounted. Is the dataset locked? Unlock it under Datasets, then run this again.")
+    path = os.path.join(folder, DATA_ID_FILE)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                found = f.read(200).decode("ascii", "replace").strip()
+                if re.fullmatch(r"[0-9a-f]{32}", found):
+                    return found
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise ApiError(f"{path} cannot be read: {e.strerror}") from None
+    new = secrets.token_hex(16)
+    tmp = f"{path}.{new[:8]}"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(new + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError as e:
+        raise ApiError(f"{path} cannot be written: {e.strerror}") from None
+    return new
+
+
 def compose(pool, nas_mounts, port, tz="UTC", lan_ips=(), https_port=8443):
     vols = [f"      - /mnt/{pool}/{DATASET_NAME}:/data"]
     # rslave: ZFS mounts a snapshot on the host when it is first opened; without it that mount never
@@ -269,6 +307,7 @@ def compose(pool, nas_mounts, port, tz="UTC", lan_ips=(), https_port=8443):
         "    environment:",
         f"      TZ: {tz}",
         f"      BRO_SETUP_CODE: \"{SETUP_CODE}\"",  # until the setup is done, only the link with this code opens it
+        *([f"      BRO_DATA_ID: \"{DATA_ID}\""] if DATA_ID else []),  # locked dataset: the app does not start on an empty folder
         *(["      BRO_UPDATER: \"truenas-cron\""] if UPDATER else []),  # the cron job installs requested updates
         *([f"      BRO_LAN_ADDRS: \"{','.join(lan_ips[:4])}\""] if lan_ips else []),  # bros on your network: direct
         *([f"      HTTPS_HOST_PORT: \"{https_port}\""] if https_port != 8443 else []),  # for the links in the app
@@ -384,6 +423,10 @@ def main():
     existing_ds = call("pool.dataset.query", json.dumps([["id", "=", dataset]])) or []
     existing_app = call("app.query", json.dumps([["name", "=", APP_NAME]])) or []
 
+    if existing_ds and existing_ds[0].get("locked"):
+        err(f"Dataset {dataset} is locked. Unlock it under Datasets, then run this again.")
+        return 1
+
     # ---------------------------------------------------------------- summary
     step("3/5  This is what will happen")
     if use_for_apps:
@@ -437,6 +480,10 @@ def main():
                     "schedule": {"minute": "30", "hour": "1", "dom": "*", "month": "*", "dow": "*"}}),
                     write=True)
                 ok("Daily snapshot task added")
+
+        global DATA_ID
+        DATA_ID = mark_data_folder(pool)
+        ok("Data folder marked: the app only starts when this dataset is mounted")
 
         mounts = [(f"/mnt/{v}", v) for v in visible]
         install_app(existing_app, pool, mounts, port, visible, tz)

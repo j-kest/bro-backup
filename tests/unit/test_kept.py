@@ -84,6 +84,33 @@ class Keeping(unittest.TestCase):
         self.assertEqual(kept.sweep(self.user, DAY), 1)
         self.assertEqual(open(os.path.join(kept.KEPT_DIR, self.user, "gone/2026-11-12/data/ab/abcd"), "rb").read(), b"x" * 100)
 
+    def test_replaced_config_is_put_back(self):
+        """rest-server cannot check the config file: a stolen login can swap it, even twice, over several days."""
+        cfg = os.path.join(core.RECEIVE_DIR, self.user, "config")
+        kept.sweep(self.user, DAY)
+        for day, evil in ((DAY, b"evil 1"), (DAY, b"evil 2"), (DAY + datetime.timedelta(days=1), b"evil 3")):
+            os.remove(cfg)
+            put(self.user, "config", evil)
+            kept.sweep(self.user, day)
+        self.assertEqual(kept.restore(self.user), (1, 100))
+        self.assertEqual(open(cfg, "rb").read(), b"x" * 100)
+        today = datetime.date.today()
+        aside = os.path.join(kept.KEPT_DIR, self.user, "replaced", today.isoformat(), "config")
+        self.assertEqual(open(aside, "rb").read(), b"evil 3")  # what was there is not thrown away
+        self.assertEqual(kept.sweep(self.user, today), 0)  # the good one is protected again
+        self.assertEqual(gone_files(self.user), [])
+        kept.sweep(self.user, today + datetime.timedelta(days=7))
+        self.assertFalse(os.path.exists(aside))
+
+    def test_deleted_config_comes_back(self):
+        cfg = os.path.join(core.RECEIVE_DIR, self.user, "config")
+        kept.sweep(self.user, DAY)
+        os.remove(cfg)
+        kept.sweep(self.user, DAY)
+        self.assertEqual(kept.restore(self.user), (1, 100))
+        self.assertEqual(open(cfg, "rb").read(), b"x" * 100)
+        self.assertFalse(os.path.exists(os.path.join(kept.KEPT_DIR, self.user, "replaced")))
+
     def test_owner_is_told_about_a_mass_deletion(self):
         for i in range(30):
             put(self.user, f"data/00/{i:04d}")

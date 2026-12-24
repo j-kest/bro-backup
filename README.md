@@ -40,9 +40,18 @@ It asks a few questions, shows a summary and changes nothing until you confirm. 
 
 1. creates a dataset `bro-backup` on the pool you choose, with a quota;
 2. adds a daily snapshot task for it (kept 30 days);
-3. installs the app, with read-only access to the pools you pick.
+3. installs the app, with read-only access to the pools you pick;
+4. marks the dataset with an id, so the app never starts on an empty folder (see [When the dataset is locked](#when-the-dataset-is-locked)).
 
 Add `--dry-run` to see what it would do without changing anything. The installer can be run again safely: what already exists is kept, and the app is updated.
+
+### When the dataset is locked
+
+An encrypted dataset with a passphrase stays locked after a restart, and then only an empty folder is in its place. The installer therefore puts the same id in the dataset (`.bro-data-id`) and in the app's settings (`BRO_DATA_ID`). When they do not match, the app writes nothing, says why in its log (Apps, BRO Backup, Logs) and stops. Unlock the dataset; if the app does not start by itself after that, start it. Not tried on a real TrueNAS yet with a locked dataset.
+
+- **Installed before 1.14.5?** Run the full installer once (not `--update`) to get this check.
+- **Went back to a snapshot from before the id was there?** Run the installer again: it makes a new id.
+- **Another Docker host**: put any text without spaces in `.bro-data-id` in the data folder, and the same text as `BRO_DATA_ID` under `environment:`. Without `BRO_DATA_ID` nothing is checked.
 
 ### Without GitHub: build the image yourself
 
@@ -159,7 +168,7 @@ Next to each bro that backs up to you, the overview shows when a backup comes in
 
 A bro cleans up his own old versions, so he must be able to delete on your NAS. But whoever gets hold of his NAS (ransomware, a thief) could delete his whole backup the same way. So what a bro deletes stays on your NAS for 7 days (**Settings → Space for bros**, 0 to 90 days) in a folder his login cannot reach. The overview shows "deleted by him, kept until ..." next to his name, and **Put back** undoes it. When most of a backup disappears at once, you get a notification: ask your bro whether he meant it.
 
-It costs no extra space while the files exist (a kept file is a second name for the same data, a hard link), and the deleted data does not count toward his quota. It needs the whole bro-backup folder to be one file system; the self-check tells you when that is not so. After **Put back**, ask your bro to run a full check. This is the middle road between normal and **append-only**: with append-only nothing can ever be deleted and usage only grows.
+It costs no extra space while the files exist (a kept file is a second name for the same data, a hard link), and the deleted data does not count toward his quota. It needs the whole bro-backup folder to be one file system; the self-check tells you when that is not so. **Put back** also restores the repository's `config` file when someone replaced it; the file it replaces is kept aside for the same number of days. After **Put back**, ask your bro to run a full check. This is the middle road between normal and **append-only**: with append-only nothing can ever be deleted and usage only grows.
 
 ## A speed limit for your bros
 

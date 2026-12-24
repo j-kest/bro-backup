@@ -1,6 +1,6 @@
-# version : 1.1.0
+# version : 1.2.0
 # created by : JK and CF
-# last edited : 12/12/2026
+# last edited : 24/12/2026
 # Name : bro-backup (bro/server.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -9,13 +9,16 @@
 import logging
 import os
 import secrets
+import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 
 from . import backup, pair_api, receiving, scheduler, tls, updates, web
 from .core import (
     CONFIG_DIR,
     DATA_DIR,
+    DATA_ID_FILE,
     DATA_MARKER,
     ESCROW_DIR,
     HTPASSWD,
@@ -40,6 +43,34 @@ def _redact_record(r):
     except Exception:  # a badly formatted log call must never stop the app
         r.msg, r.args = redact_text(str(r.msg)), ()
     return True
+
+
+WAIT_SECONDS = 15  # before stopping: Docker starts the app again, and this keeps it from doing so all the time
+
+
+def data_folder_problem():
+    """Why /data is not the data folder of this installation, or None when it is (or when we cannot know).
+
+    An encrypted dataset that is still locked after a restart leaves an empty folder at its place. Starting on that
+    would look like a new installation: the setup page for anyone who opens it, a new identity, and files in the empty
+    folder that can keep the dataset from being mounted. So the installer puts the same id in the app's settings
+    (BRO_DATA_ID) and in a file in the data folder. Without BRO_DATA_ID nothing is checked."""
+    want = os.environ.get("BRO_DATA_ID", "").strip()
+    if not want:
+        return None
+    path = os.path.join(DATA_DIR, DATA_ID_FILE)
+    try:
+        with open(path) as f:
+            have = f.read(200).strip()
+    except FileNotFoundError:
+        return (f"{path} is not there. Is the bro-backup dataset still locked or not mounted? Unlock it. If the app "
+                "does not start by itself after that, start it. If the dataset is there (after going back to an old "
+                "snapshot, for example), run the installer again.")
+    except (OSError, UnicodeDecodeError) as e:
+        return f"{path} cannot be read ({e})."
+    if not secrets.compare_digest(have.encode(), want.encode()):
+        return f"{path} belongs to another installation. Check the folder mounted at /data, or run the installer again."
+    return None
 
 
 def init():
@@ -68,6 +99,11 @@ def init():
 
 
 def serve():
+    problem = data_folder_problem()
+    if problem:  # before anything is written: the folder must stay empty
+        log.error("BRO Backup does not start: this is not its data folder. %s Nothing was changed.", problem)
+        time.sleep(WAIT_SECONDS)
+        sys.exit(1)
     init()
     threading.Thread(target=scheduler.scheduler, daemon=True).start()
     try:
@@ -105,6 +141,11 @@ def cli(args):
     import secrets as _secrets
 
     from .core import hash_ui_password, mutate
+    if args in (["reset-two-step"], ["reset-password"]):  # these write settings
+        problem = data_folder_problem()
+        if problem:
+            print(f"Nothing was changed: this is not the data folder of BRO Backup. {problem}")
+            return 1
     if args == ["reset-two-step"]:
         with mutate() as st:
             st["settings"].update(totp_secret="", totp_last=-1)

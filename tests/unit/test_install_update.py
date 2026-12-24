@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -147,6 +148,42 @@ class Installer(unittest.TestCase):
         self.assertIn("app.pull_images bro-backup", data["command"])
         self.assertNotIn("%", data["command"])  # cron would read % as a new line
         self.assertEqual(made[1][1][0], "7")
+
+    def folder(self, mounted=True):
+        """A folder that stands in for /mnt/tank/bro-backup."""
+        d = os.path.realpath(tempfile.mkdtemp())
+        join = os.path.join
+        mock.patch.object(self.ti.os.path, "ismount", lambda p: mounted).start()
+        mock.patch.object(self.ti.os.path, "join",
+                          lambda a, *b: join(d if a == "/mnt/tank/bro-backup" else a, *b)).start()
+        self.addCleanup(mock.patch.stopall)
+        return d
+
+    def test_data_folder_gets_an_id_once(self):
+        d = self.folder()
+        first = self.ti.mark_data_folder("tank")
+        self.assertRegex(first, r"^[0-9a-f]{32}$")
+        self.assertEqual(self.ti.mark_data_folder("tank"), first)
+        self.assertEqual(os.listdir(d), [".bro-data-id"])
+        with open(d + "/.bro-data-id", "w") as f:
+            f.write('x"\n    privileged: true')  # the app can write here: only a plain id may reach the compose file
+        self.assertRegex(self.ti.mark_data_folder("tank"), r"^[0-9a-f]{32}$")
+        self.ti.DATA_ID = first
+        self.assertIn(f'BRO_DATA_ID: "{first}"', self.ti.compose("tank", [], 8484))
+
+    def test_data_folder_link_or_not_mounted(self):
+        d = self.folder()
+        with open(d + "/target", "w") as f:
+            f.write("host file")
+        os.symlink(d + "/target", d + "/.bro-data-id")
+        with self.assertRaises(self.ti.ApiError):
+            self.ti.mark_data_folder("tank")
+        self.assertEqual(open(d + "/target").read(), "host file")
+        mock.patch.stopall()
+        d = self.folder(mounted=False)
+        with self.assertRaises(self.ti.ApiError):
+            self.ti.mark_data_folder("tank")
+        self.assertEqual(os.listdir(d), [])
 
     def test_compose_says_who_installs(self):
         self.assertNotIn("BRO_UPDATER", self.ti.compose("tank", [], 8484))
