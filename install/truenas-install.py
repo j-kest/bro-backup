@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# version : 1.5.0
+# version : 1.6.0
 # created by : JK and CF
-# last edited : 24/12/2026
+# last edited : 28/12/2026
 # Name : bro-backup (install/truenas-install.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -226,6 +226,7 @@ def nas_ips():
 SETUP_CODE = secrets.token_urlsafe(12)  # only the link with this code opens the first-run setup
 DATA_ID = ""  # the id in the data folder and in the app's settings: see mark_data_folder
 DATA_ID_FILE = ".bro-data-id"
+ENCRYPTION = ""  # none, key, passphrase or encrypted (type not known), and the date: for the app's self-check
 UPDATER = False  # the cron job below is set up: the app may show "Install update"
 HTTPS_PORT = 8443  # the port on the NAS for the https page; the next free one when 8443 is taken
 UPDATE_JOB = "BRO Backup: install requested updates"
@@ -252,6 +253,57 @@ def ensure_update_job(pool):
     else:
         call("cronjob.create", json.dumps(data), write=True)
         ok(f"Cron job '{UPDATE_JOB}' added (every 15 minutes)")
+
+
+def dataset_encryption(ds, follow=True):
+    """none, key, passphrase or encrypted (when TrueNAS does not say how), or "" when it says nothing."""
+    if not isinstance(ds, dict) or not isinstance(ds.get("encrypted"), bool):
+        return ""
+    if not ds["encrypted"]:
+        return "none"
+    fmt = ds.get("key_format")
+    if isinstance(fmt, dict):
+        fmt = fmt.get("value") or fmt.get("parsed")
+    fmt = str(fmt or "").lower()
+    if fmt == "passphrase":
+        return "passphrase"
+    if fmt in ("hex", "raw"):
+        return "key"
+    root = ds.get("encryption_root")
+    if follow and root and root != ds.get("id"):  # inherited: the dataset it comes from knows
+        return dataset_encryption(query_dataset(root), follow=False) or "encrypted"
+    return "encrypted"
+
+
+def query_dataset(name):
+    found = call("pool.dataset.query", json.dumps([["id", "=", name]]),
+                 json.dumps({"extra": {"retrieve_children": False}}))
+    return found[0] if isinstance(found, list) and found else None
+
+
+def theft_warning(kind, dataset, exists):
+    """In the summary, before "Continue?": only a message, not a question."""
+    if kind == "passphrase":
+        ok("Theft: the dataset is encrypted with a passphrase. Unlock it by hand after every restart")
+        return
+    if kind not in ("none", "key"):
+        return
+    if kind == "none":
+        warn(f"Theft: dataset {dataset} is not encrypted." if exists else
+             f"Theft: dataset {dataset} will not be encrypted.")
+    else:
+        warn(f"Theft: dataset {dataset} is encrypted with a key that TrueNAS keeps on this NAS. That protects a lost"
+             if exists else
+             f"Theft: dataset {dataset} will be encrypted with a key that TrueNAS keeps on this NAS. That protects a lost")
+        print("  disk, not a stolen NAS.")
+    print("  Whoever steals the whole NAS can read your backups at your bros with the keys in it. A NAS that only")
+    print("  stores backups of others holds no such keys. Only a dataset with a passphrase protects against this.")
+    if exists:
+        print("  A dataset without encryption cannot get it afterwards." if kind == "none" else
+              "  Whether a key can still become a passphrase depends on your TrueNAS version.", end=" ")
+    else:
+        print(f"  Want that? Answer n below, create {dataset} yourself with a passphrase, and run this again.", end=" ")
+    print("See the README, \"A passphrase against theft\".")
 
 
 def mark_data_folder(pool):
@@ -308,6 +360,7 @@ def compose(pool, nas_mounts, port, tz="UTC", lan_ips=(), https_port=8443):
         f"      TZ: {tz}",
         f"      BRO_SETUP_CODE: \"{SETUP_CODE}\"",  # until the setup is done, only the link with this code opens it
         *([f"      BRO_DATA_ID: \"{DATA_ID}\""] if DATA_ID else []),  # locked dataset: the app does not start on an empty folder
+        *([f"      BRO_DATASET_ENCRYPTION: \"{ENCRYPTION}\""] if ENCRYPTION else []),  # for the self-check
         *(["      BRO_UPDATER: \"truenas-cron\""] if UPDATER else []),  # the cron job installs requested updates
         *([f"      BRO_LAN_ADDRS: \"{','.join(lan_ips[:4])}\""] if lan_ips else []),  # bros on your network: direct
         *([f"      HTTPS_HOST_PORT: \"{https_port}\""] if https_port != 8443 else []),  # for the links in the app
@@ -444,6 +497,10 @@ def main():
         print(f"      bros on your network connect directly to {', '.join(lan_ips[:4])} (UDP 7841 and 7842)")
     if UPDATER:
         print(f"  - Cron job '{UPDATE_JOB}': every 15 minutes, installs a new version when you ask for it in the app")
+    try:  # a new dataset gets the encryption of the pool it is created on
+        theft_warning(dataset_encryption(existing_ds[0] if existing_ds else query_dataset(pool)), dataset, bool(existing_ds))
+    except ApiError:
+        pass  # only a message: never a reason to stop
     if not ask_yes("Continue?"):
         print("Nothing was changed.")
         return 0
@@ -484,6 +541,13 @@ def main():
         global DATA_ID
         DATA_ID = mark_data_folder(pool)
         ok("Data folder marked: the app only starts when this dataset is mounted")
+
+        global ENCRYPTION
+        try:
+            kind = dataset_encryption(query_dataset(dataset))
+        except ApiError:
+            kind = ""
+        ENCRYPTION = f"{kind} {time.strftime('%Y-%m-%d')}" if kind else ""
 
         mounts = [(f"/mnt/{v}", v) for v in visible]
         install_app(existing_app, pool, mounts, port, visible, tz)

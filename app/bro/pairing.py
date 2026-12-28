@@ -1,21 +1,19 @@
-# version : 1.2.1
+# version : 1.3.0
 # created by : JK and CF
-# last edited : 08/12/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/pairing.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
 """Pairing codes and the pairing handshake."""
 
 import json
-import os
 import re
 import secrets
 import threading
 
-from . import backup, lan, procs, receiving
+from . import backup, escrow, lan, procs, receiving
 from .core import (
     clean_name,
-    ESCROW_DIR,
     b64d,
     b64e,
     get_dest,
@@ -57,15 +55,17 @@ def make_invite(name, quota_gib, seed_back, mutual_ok=True):
                                  "m": bool(mutual_ok)})
 
 
-def make_help_code(user):
-    """Help code for a bro whose NAS crashed: gives access to his key copy."""
+def make_help_code(user, copy=None):
+    """Help code for a bro whose NAS crashed: gives access to his key copy, the newest or the old one `copy`."""
     if not my_tickets.get("pair"):
         raise RuntimeError("The connection is not ready yet.")
-    if not os.path.exists(os.path.join(ESCROW_DIR, f"{user}.json")):
+    if copy and not escrow.old_path(user, copy):
+        raise RuntimeError("That old key copy is no longer here.")
+    if not copy and not escrow.has(user):
         raise RuntimeError("There is no key copy of this bro here yet. He needs to set a recovery code first.")
     tok = secrets.token_urlsafe(16)
     with mutate() as st:
-        st["receivers"][user].update(help_token=tok, help_created=iso(now()))
+        st["receivers"][user].update(help_token=tok, help_created=iso(now()), help_copy=copy)
     return encode_code("BROH1.", {"v": 1, "n": settings()["name"], "pt": lan.advertised("pair"), "tok": tok})
 
 

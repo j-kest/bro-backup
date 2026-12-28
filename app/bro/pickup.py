@@ -1,6 +1,6 @@
-# version : 0.1
+# version : 0.2
 # created by : JK and CF
-# last edited : 03/11/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/pickup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -16,7 +16,8 @@ network:
 - on any PC with Docker, with `python main.py restore-from-disk` (see install/restore-from-disk.ps1).
 
 The pickup folder holds the repository (config, keys, snapshots, index, data), `escrow.json` (the
-key copy, sealed with your recovery code) and the marker PICKUP_MARKER. The repository is copied
+key copy, sealed with your recovery code), `escrow-old` (the older key copies he still had, in case someone with
+your stolen NAS replaced the newest one) and the marker PICKUP_MARKER. The repository is copied
 in this order: config, keys, snapshots, index, data. A snapshot is written after its data, so every
 snapshot on the disk finds its data there, even if your NAS was still backing up during the copy.
 """
@@ -31,10 +32,9 @@ import subprocess
 import sys
 import threading
 
-from . import recovery
+from . import escrow, recovery
 from .core import (
     tag_dec,
-    ESCROW_DIR,
     IMPORT_DIR,
     NAS_DIR,
     RECEIVE_DIR,
@@ -58,17 +58,24 @@ from .core import (
 
 PICKUP_MARKER = "bro-pickup.json"
 ESCROW_FILE = "escrow.json"
+OLD_ESCROWS = "escrow-old"  # folder with the older key copies the bro still had
+MAX_ESCROWS = 20            # more than a bro ever keeps: a disk with thousands does not keep us busy
 ORDER = ("config", "keys", "snapshots", "index", "data")
 USER_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 GREEN, RED, END = "\033[32m", "\033[31m", "\033[0m"
 
 
 # ---------------------------------------------------------------- the bro's side: copy to a disk
+def _name_of(user):
+    st = load_state()
+    r = st["receivers"].get(user) or (st.get("revoked") or {}).get(user) or {}
+    return r.get("bro_name") or r.get("name") or user
+
+
 def pickup_target(user):
     from . import nas  # late: nas imports the scheduler, which imports a lot
     root, external = nas.seed_root()
-    r = load_state()["receivers"].get(user) or {}
-    who = slug(r.get("bro_name") or r.get("name") or user)
+    who = slug(_name_of(user))
     return os.path.join(root, f"backup-of-{who}-{now().strftime('%Y%m%d')}"), external
 
 
@@ -88,9 +95,12 @@ def _copy_tree(src, dst, user, done, total):
 
 
 def make_pickup(user):
-    """Copy the backup of the bro `user` (and his key copy) to the disk. Runs in the background."""
-    if not USER_RE.match(user or "") or user not in load_state()["receivers"]:
+    """Copy the backup of the bro `user` (and his key copies) to the disk. Runs in the background. Also for a bro that
+    stopped, as long as his backup is here: a thief with his NAS can say goodbye too."""
+    if not USER_RE.match(user or ""):
         raise ValueError("Unknown bro.")
+    if recv_activity.get(user):
+        raise ValueError(f"Busy right now: {recv_activity[user]}. Try again when it is done.")
     repo = os.path.join(RECEIVE_DIR, user)
     if not os.path.isfile(os.path.join(repo, "config")):
         raise ValueError("This bro has no backup here yet.")
@@ -103,8 +113,7 @@ def make_pickup(user):
 
     def work():
         part = target + ".part"
-        r = load_state()["receivers"].get(user) or {}
-        name = r.get("bro_name") or r.get("name") or user
+        name = _name_of(user)
         try:
             shutil.rmtree(part, ignore_errors=True)
             os.makedirs(part)
@@ -115,12 +124,16 @@ def make_pickup(user):
                     shutil.copyfile(src, os.path.join(part, x), follow_symlinks=False)
                 elif os.path.isdir(src):
                     _copy_tree(src, os.path.join(part, x), user, done, total)
-            esc = os.path.join(ESCROW_DIR, f"{user}.json")
-            if os.path.isfile(esc):
+            esc, older = escrow.for_disk(user)
+            if esc:
                 shutil.copyfile(esc, os.path.join(part, ESCROW_FILE))
+            if older:
+                os.makedirs(os.path.join(part, OLD_ESCROWS))
+                for p in older:
+                    shutil.copyfile(p, os.path.join(part, OLD_ESCROWS, os.path.basename(p)))
             with open(os.path.join(part, PICKUP_MARKER), "w") as f:
                 json.dump({"v": 1, "from": settings().get("name"), "for": name, "user": user,
-                           "created": iso(now()), "size": done[0], "escrow": os.path.isfile(esc),
+                           "created": iso(now()), "size": done[0], "escrow": bool(esc),
                            "complete": True}, f, indent=2)
             if os.path.exists(target):
                 shutil.rmtree(target)
@@ -192,22 +205,68 @@ def scan(roots=None):
     return found
 
 
-def open_escrow(path, code):
-    """Decrypt the key copy on the disk. Returns (bundle, key, salt). The seal is authenticated:
-    a changed file or a wrong code fails here."""
-    p = os.path.join(path, ESCROW_FILE)
-    if os.path.islink(p) or not os.path.isfile(p):
+def _key_copies(path):
+    """The key copies on the disk as (blob, stored), newest first."""
+    folder = os.path.join(path, OLD_ESCROWS)
+    files = [os.path.join(path, ESCROW_FILE)]
+    if os.path.isdir(folder) and not os.path.islink(folder):
+        files += [os.path.join(folder, fn) for fn in sorted(os.listdir(folder), reverse=True)
+                  if escrow.COPY_RE.match(fn[:-5]) and fn.endswith(".json")]
+    out = []
+    for p in files[:MAX_ESCROWS]:
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        try:
+            with open(p) as f:
+                item = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(item, dict) and isinstance(item.get("blob"), dict):
+            out.append((item["blob"], str(item.get("stored") or "")))  # as the bro stores it, see escrow.py
+        elif isinstance(item, dict):
+            out.append((item, ""))
+    return out
+
+
+def _dest_in(bundle, user):
+    return next((x for x in bundle.get("destinations") or [] if x.get("user") == user), None)
+
+
+def _opens(path, bundle, user):
+    """Does this key copy hold the password of the backup on the disk?"""
+    d = _dest_in(bundle, user)
+    if not d or not d.get("repo_password"):
+        return False
+    env = dict(os.environ, RESTIC_REPOSITORY=path, RESTIC_PASSWORD=d["repo_password"])
+    try:
+        return subprocess.run([RESTIC, "--no-lock", "--no-cache", "cat", "config"], env=env, capture_output=True,
+                              timeout=120).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def open_escrow(path, code, user):
+    """Decrypt a key copy on the disk. Returns (bundle, key, salt, older): older is None for the newest one, else when
+    the older one was stored. The seal is authenticated: a changed file or a wrong code fails here.
+
+    Someone with your stolen NAS can replace the newest key copy at your bro, with a new recovery code or with your
+    own code and useless contents. So with older ones on the disk, the first that opens the backup counts."""
+    copies = _key_copies(path)
+    if not copies:
         raise ValueError("There is no key copy on this disk. Recover with a help code from your bro instead, "
                          "then restore from the disk.")
-    with open(p) as f:
-        blob = json.load(f)
-    if isinstance(blob, dict) and isinstance(blob.get("blob"), dict):
-        blob = blob["blob"]  # the bro stores {"blob": ..., "stored": ...}, as received from /bro/escrow
-    try:
-        bundle, key = recovery.unseal(blob, code)
-    except Exception:
+    found = []
+    for n, (blob, stored) in enumerate(copies):
+        try:
+            bundle, key = recovery.unseal(blob, code)
+        except Exception:
+            continue
+        found.append((bundle, key, blob["salt"], (stored or "?") if n else None))
+    if not found:
         raise ValueError("The recovery code is not correct. Check that you typed it correctly.")
-    return bundle, key, blob["salt"]
+    if len(found) == 1:
+        return found[0]
+    return next((x for x in found if _opens(path, x[0], user)), found[0])
 
 
 def recover_from_disk(path, code):
@@ -215,9 +274,9 @@ def recover_from_disk(path, code):
     m = read_marker(path) if is_pickup(path) else None
     if not m:
         raise ValueError("That folder is not a backup your bro copied to a disk.")
-    bundle, key, salt = open_escrow(path, code)
+    bundle, key, salt, m["older_keys"] = open_escrow(path, code, m["user"])
     recovery.apply_bundle(bundle, key.hex(), salt)
-    d = next((x for x in load_state()["destinations"] if x.get("user") == m["user"]), None)
+    d = _dest_in(load_state(), m["user"])
     if d:
         update_dest(d["id"], restore_from=m["path"])
     return bundle, m, d
@@ -281,11 +340,13 @@ def restore_from_disk_cli(args):
     print(f"Backup copied by {pick['from']} on {pick['created'][:10]} ({human_bytes(pick['size'])})")
     code = sys.stdin.readline().strip() if opts["--code"] == "-" else getpass.getpass("Your recovery code: ")
     try:
-        bundle, _key, _salt = open_escrow(pick["path"], code)
+        bundle, _key, _salt, older = open_escrow(pick["path"], code, pick["user"])
     except ValueError as e:
         _say(False, str(e))
         return 1
-    d = next((x for x in bundle.get("destinations") or [] if x.get("user") == pick["user"]), None)
+    if older:
+        print(f"Opened with an older key copy, of {older[:10]}: the newest one does not open this backup.")
+    d = _dest_in(bundle, pick["user"])
     if not d or not d.get("repo_password"):
         _say(False, "The key copy does not contain the key for this backup.")
         return 1

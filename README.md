@@ -41,7 +41,8 @@ It asks a few questions, shows a summary and changes nothing until you confirm. 
 1. creates a dataset `bro-backup` on the pool you choose, with a quota;
 2. adds a daily snapshot task for it (kept 30 days);
 3. installs the app, with read-only access to the pools you pick;
-4. marks the dataset with an id, so the app never starts on an empty folder (see [When the dataset is locked](#when-the-dataset-is-locked)).
+4. tells you before you confirm whether the dataset protects your keys when the NAS is stolen (see [A passphrase against theft](#a-passphrase-against-theft));
+5. marks the dataset with an id, so the app never starts on an empty folder (see [When the dataset is locked](#when-the-dataset-is-locked)).
 
 Add `--dry-run` to see what it would do without changing anything. The installer can be run again safely: what already exists is kept, and the app is updated.
 
@@ -52,6 +53,24 @@ An encrypted dataset with a passphrase stays locked after a restart, and then on
 - **Installed before 1.14.5?** Run the full installer once (not `--update`) to get this check.
 - **Went back to a snapshot from before the id was there?** Run the installer again: it makes a new id.
 - **Another Docker host**: put any text without spaces in `.bro-data-id` in the data folder, and the same text as `BRO_DATA_ID` under `environment:`. Without `BRO_DATA_ID` nothing is checked.
+
+### A passphrase against theft
+
+A NAS that sends backups holds the keys of those backups. So whoever steals the whole NAS can read your backups at your bros, until they cut off its login. The installer tells you when the dataset does not protect against that, and the self-check shows it under **Stolen NAS**. What it shows is from the last time the installer ran.
+
+| Dataset `bro-backup` | A single disk is stolen | The whole NAS is stolen |
+|---|---|---|
+| Not encrypted | Readable | Readable |
+| Encrypted with a key | Protected | Readable: TrueNAS keeps the key in its own configuration |
+| Encrypted with a passphrase | Protected | Protected once the power is off: TrueNAS never stores the passphrase |
+
+Source for where the keys are: [TrueNAS 25.10, Managing the System Configuration](https://www.truenas.com/docs/scale/25.10/scaletutorials/systemsettings/advanced/managesysconfig/).
+
+- **With a new installation**: first create the dataset `bro-backup` yourself on the pool, under **Datasets**, with encryption type **Passphrase**. Then run the installer: it keeps a dataset that is there. Set a quota and store the passphrase outside this NAS.
+- **After every restart** you unlock the dataset by hand. Until then nothing is backed up, and your bros cannot back up to you either.
+- **An existing dataset without encryption** cannot be encrypted afterwards ([TrueNAS: Encryption](https://www.truenas.com/docs/scale/25.10/scaletutorials/datasets/encryptionscale/)). Everything in it has to move to a new one, and there are no tested steps for that yet. Is it encrypted with a key? Whether that can still become a passphrase depends on the version: the documentation of 25.10 says no, [that of 27](https://www.truenas.com/docs/scale/27/datasets/encryption/encryptingdatasets/) says yes.
+- **Your own files** in other datasets need their own encryption. This dataset only protects the keys and the older versions at your bros.
+- **A NAS that only ever stored backups of bros** holds no keys to read them. A passphrase is less important there.
 
 ### Without GitHub: build the image yourself
 
@@ -132,7 +151,7 @@ The overview shows "new address received" under the bro, and the self-check show
 Click **×** next to a bro under "My backups at bros", or **Stop** next to a bro under "Bros backing up to me". A page explains what happens and asks you to type the bro's name.
 
 - **Stop backing up to a bro.** You can no longer restore from him. You can ask him to delete your backups, and, if he also backs up to you, stop storing his. He gets a message right away, or within 30 days when his NAS is offline.
-- **Stop storing a bro's backups.** His login stops working right away and the copy of his keys is deleted. If you also back up to him, he is told right away; otherwise his NAS notices at its next check. His backups stay on your NAS unless you choose to delete them.
+- **Stop storing a bro's backups.** His login stops working right away. The copy of his keys is deleted after 7 days, or together with his backups. If you also back up to him, he is told right away; otherwise his NAS notices at its next check. His backups stay on your NAS unless you choose to delete them.
 - **Data that stays behind** appears under "Backups of bros that stopped", with its size and a **Delete now** button.
 - **When a bro asks you to delete his backups**, they are deleted after 7 days, so a mistake can still be undone with **Keep**. If your NAS keeps backups append-only, nothing is deleted by itself: you decide.
 - **When a bro stops storing yours**, the overview says "Stopped by ..." and you get a notification. Pair with someone else so your data stays safe.
@@ -169,6 +188,14 @@ Next to each bro that backs up to you, the overview shows when a backup comes in
 A bro cleans up his own old versions, so he must be able to delete on your NAS. But whoever gets hold of his NAS (ransomware, a thief) could delete his whole backup the same way. So what a bro deletes stays on your NAS for 7 days (**Settings → Space for bros**, 0 to 90 days) in a folder his login cannot reach. The overview shows "deleted by him, kept until ..." next to his name, and **Put back** undoes it. When most of a backup disappears at once, you get a notification: ask your bro whether he meant it.
 
 It costs no extra space while the files exist (a kept file is a second name for the same data, a hard link), and the deleted data does not count toward his quota. It needs the whole bro-backup folder to be one file system; the self-check tells you when that is not so. **Put back** also restores the repository's `config` file when someone replaced it; the file it replaces is kept aside for the same number of days. After **Put back**, ask your bro to run a full check. This is the middle road between normal and **append-only**: with append-only nothing can ever be deleted and usage only grows.
+
+### Old key copies are kept for a week too
+
+The same login can replace the key copy your bro's NAS left with you, or say goodbye. So a replaced or removed key copy stays on your NAS for 7 days, at most one replaced copy per day, so that sending many never pushes a good one out. You cannot open any of them: that takes your bro's recovery code.
+
+- **Key copies** next to a bro lists the older ones. **Help code** there lets him recover with one of them and the recovery code he had at that time. Only do this when he asks for it himself.
+- **Put back** and **Copy to disk** also work under **Backups of bros that stopped**, because a thief can say goodbye in his name. Copy to disk puts the older key copies on the disk as well. When someone replaced the newest one, recovering from the disk uses the first one that opens the backup. Do it within 7 days: after that the key copies are gone, even if you keep the backup.
+- **A new recovery code.** You get a notification when a bro makes one. An older key copy still opens with the old code for those 7 days. Did he make a new code because someone else knows the old one? Then click **Delete old copies**.
 
 ## A speed limit for your bros
 
@@ -284,7 +311,7 @@ Without a recent copy at a bro the score stays at 20 or lower; with the ransomwa
 
 ## Self-check
 
-**Self-check** in the menu checks this NAS, the internet connection and every bro in one go, and says what to fix: is the data folder writable, how full is its disk, is `/nas` mounted read-only, are the selected folders there, can each folder be read from a ZFS snapshot, is the time zone set, are all parts running, is the recovery code set, are notifications set up, can the relay servers be reached, does every bro answer and how fast, did the last backup and restore test pass, and is data still coming in from the bros that back up to you. Nothing is changed. The result is also part of the diagnostics bundle.
+**Self-check** in the menu checks this NAS, the internet connection and every bro in one go, and says what to fix: is the data folder writable, does it protect your keys when the NAS is stolen (on TrueNAS), how full is its disk, is `/nas` mounted read-only, are the selected folders there, can each folder be read from a ZFS snapshot, is the time zone set, are all parts running, is the recovery code set, are notifications set up, can the relay servers be reached, does every bro answer and how fast, did the last backup and restore test pass, and is data still coming in from the bros that back up to you. Nothing is changed. The result is also part of the diagnostics bundle.
 
 ## Notifications
 
@@ -374,6 +401,8 @@ Whoever finds the disk only sees encrypted blocks.
 4. Your bros, settings and folders come back. **Backups are paused**, so an empty new NAS cannot push out your good versions.
 5. Restore your files, then click **Resume backups** for each bro.
 
+Was your NAS stolen? Then follow [My NAS was stolen](#my-nas-was-stolen) instead: these steps bring back the logins that the thief has too.
+
 Lost your recovery code? Create a new one in Settings while your NAS still works. Settings also offers a downloadable emergency key file.
 
 ### Picking up your backup on a disk
@@ -388,6 +417,55 @@ Getting terabytes back over the internet takes days: your bro's upload speed is 
 3. Afterwards, backups continue over the internet: only what changed since travels.
 
 The copy is made in a safe order (versions before data), so every version on the disk is complete, even if your NAS was still backing up while it was copied.
+
+## My NAS was stolen
+
+Whoever has your NAS can read your backups at your bros and try to delete them, until your bros cut off its login. **Call them first**, then do the rest. What was deleted and your older key copies stay at your bros for 7 days, so do steps 1 and 2 within that week.
+
+These steps need version 1.15.0 at your bro. With an older version **Stop** deletes your key copy at once: there he first does **Copy to disk** and only then **Stop**.
+
+**1. Every bro who stores your backups: cut off the login, keep the data**
+
+1. He clicks **Stop** next to your name and leaves "Delete his backups now" unticked. From then on the stolen NAS cannot read or delete anything there. It takes up to a minute before the login is refused.
+2. You are now under **Backups of bros that stopped**. Were you there already? Then the thief said goodbye in your name.
+   - Does it say "he asked to delete it"? He clicks **Keep**.
+   - Does it say "deleted by him, kept until ..."? He clicks **Put back**.
+3. He clicks **Copy to disk**. Your encrypted backup and your key copies go to the disk, also the older ones.
+4. If you also stored his backups, he clicks **×** next to you under "My backups at bros".
+
+He deletes nothing until your new backup is there (step 4). Is something missing? His daily ZFS snapshots of the bro-backup dataset, made before the theft, still hold your backup under `receive/` and your key copy under `config/escrow/`.
+
+**2. Test the disk with your recovery code**
+
+On any PC with Docker, or on your new TrueNAS:
+
+```sh
+sudo docker run --rm -it --network none -v /mnt/DISK:/seed:ro -v /mnt/POOL/restored:/out \
+  ghcr.io/j-kest/bro-backup:1 python main.py restore-from-disk
+```
+
+This restores the newest version of every folder and does not bring the stolen logins back. It says which version it takes. Is one from after the theft? Then the thief may have sent it. In that case use "My bro copied my backup to a disk for me" in the wizard, pick an older version under **Restore**, do not click **Resume backups**, and start again with an empty bro-backup dataset afterwards.
+
+**3. Every bro whose backups you stored**
+
+His data on your NAS is encrypted with his own keys and stays unreadable. He does not need a new recovery code. He did lose a copy: he removes you with **×** and pairs with you again later.
+
+**4. Start clean**
+
+1. Install BRO Backup with a new, empty bro-backup dataset. Do not use the recovery with a help code and do not import the emergency keys file: both bring back the stolen identity and logins.
+2. Choose a new password, set up two-step login and store the **new recovery code**.
+3. Pair with every bro again, with new codes. The first backup is a full one. That is needed: the thief has the key of the old one, and a new password would not change that.
+4. When the new backup and a restore test are fine, your bro deletes the old one under **Backups of bros that stopped**.
+
+**5. Replace every other secret that was on the NAS**
+
+- the mail password or the Microsoft 365 client secret, and the ntfy token and topic;
+- your own certificate, if you put one in `config/tls`;
+- everything outside BRO Backup: TrueNAS accounts and API keys, cloud sync logins, SSH keys, and passwords in files on the NAS.
+
+**Did the NAS only ever store backups of bros?** Then steps 3 and 5 are enough, and you set it up again as a new node.
+
+These steps were tried on the parts of the app that they use, not yet on real devices from beginning to end.
 
 ## What's inside the container
 
@@ -405,7 +483,7 @@ Binaries are pinned by version and SHA256 in the Dockerfile.
 - **Data**: encrypted client-side by restic. Your bro only sees encrypted blocks.
 - **Transport**: QUIC with endpoint keys (iroh). Since 1.14.2 the key exchange is post-quantum hybrid (X25519MLKEM768) when both bros run 1.14.2 or newer, else X25519. When the connection falls back to a relay, it only forwards encrypted packets.
 - **Pairing codes**: single use. The password inside the code is rotated after pairing, and it opens nothing until the bro has used the code: no rest-server login and no pairing API calls.
-- **Key copies at your bros**: AES-256-GCM with a key derived from your recovery code (scrypt, 160 bits of entropy). Fetching one requires a help code your bro creates.
+- **Key copies at your bros**: AES-256-GCM with a key derived from your recovery code (scrypt, 160 bits of entropy). Fetching one requires a help code your bro creates. He keeps a replaced one for 7 days, see [Old key copies are kept for a week too](#old-key-copies-are-kept-for-a-week-too). Whoever has both an old recovery code and such an old copy from his NAS can still open it in that time.
 - **Web UI**: password (scrypt), optional two-step login with an authenticator app (TOTP), CSRF token, LAN only (port 8484). The session cookie only carries a random id: logins live inside the app, so logging out ends a login for real, changing the password or turning on two-step login logs out your other devices, and a restart of the app logs everybody out. After 5 wrong logins from one address it is blocked for 15 minutes and you get a notification. You are logged out after 60 minutes without activity and always after 12 hours. Security headers stop the page from being framed by other sites. The pairing API and rest-server only listen on 127.0.0.1 inside the container.
 - **The first setup**: until it is done, anyone who can reach port 8484 could choose the password. The TrueNAS installer therefore puts a code in the link it shows at the end, and only that link opens the setup. On Synology or another Docker host, finish the setup right after installing, or set `BRO_SETUP_CODE` yourself and open `/setup?code=...`.
 - **HTTPS**: the page is also served over https on port 8443, see [HTTPS](#https). Over http on port 8484 the password goes over your LAN as plain text. Either way: keep the ports on a network you trust and never forward them to the internet.
@@ -417,13 +495,13 @@ Binaries are pinned by version and SHA256 in the Dockerfile.
 - **What comes from a bro is checked**: names are plain text of at most 40 characters, addresses and logins must look exactly like what BRO Backup itself sends, and a new address must carry the same identity as at pairing. A seed disk may only hold a plain restic repository: links or unknown files refuse the import.
 - **Linking pairs made before v0.10**: which of your logins belongs to which bro is only accepted with proof. Your NAS asks the bro behind the address he gave to show, with an HMAC, that he holds the link key of that login. The proof is tied to his endpoint id, so another bro cannot pass it on.
 - **Space requests**: only a bro's own login can ask for more space for himself; the amount and the note are checked, and the note is plain text.
-- **Copy to disk**: the disk holds only what your bro already stores for you: your encrypted backup and your key copy, sealed with your recovery code (AES-256-GCM, so a changed file is refused). Without that code the disk is useless. Restoring on a PC runs without network, with the disk read-only.
+- **Copy to disk**: the disk holds only what your bro already stores for you: your encrypted backup and your key copies, sealed with your recovery code (AES-256-GCM, so a changed file is refused). Without that code the disk is useless. Restoring on a PC runs without network, with the disk read-only.
 - **Ransomware alarm**: when a backup looks like an attack, old versions are no longer cleaned up anywhere until you clear the alarm, and clearing it needs your password.
 - **Disk status for bros**: the status call of a bro only carries ok, filling up or almost full about your disk, never sizes.
 - **Update check**: one GET request a day to `api.github.com`, without any data about you. Only release numbers like `0.10.2` are accepted and the link always points to the releases of this repository. Can be turned off.
 - **Calls to a bro**: redirects are never followed, an answer may be at most 1 MiB and must be JSON, and only known fields of the right type are kept. A relay server in a bro's address is only used when it is one of n0's relays (any server under `relay.n0.iroh.link`, written as a plain address: a URL with a backslash, a login or a path is refused because parsers read those differently), and direct addresses on this NAS itself, link-local, multicast or below port 1024 are dropped, so a bro cannot point your NAS at a server of his choice or at a service on your network. Addresses on your LAN stay: bros on the same network need them. Folder names are passed to restic after `--`, so a folder called `--something` is never an option.
 - **Settings that matter for an attacker**: changing notifications, email, the no-backup alert, the weekly report, the restore test, retention, append-only or the ransomware alarm needs your current password, and so does leaving something out of the backups (a folder unticked, a pattern added, a lower size limit). Wrong passwords count toward the login lockout. The no-backup alert waits at most 14 days. A stored password or secret is removed when its server changes and no new one is given, so it never goes to another server.
-- **What cannot be undone needs your password**, plus a fresh code from your app when two-step login is on, and sends a notification: a new recovery code (it replaces the key copies at your bros), sending the first backup via a disk (it stops backups over the internet to that bro), stopping with a bro, deleting a bro's backups on your NAS, replacing them with a seed, and the emergency keys file. A walk-up at an unlocked browser or a stolen session cannot do these.
+- **What cannot be undone needs your password**, plus a fresh code from your app when two-step login is on, and sends a notification: a new recovery code (it replaces the key copies at your bros), deleting the old key copies of a bro, sending the first backup via a disk (it stops backups over the internet to that bro), stopping with a bro, deleting a bro's backups on your NAS, replacing them with a seed, and the emergency keys file. A walk-up at an unlocked browser or a stolen session cannot do these.
 - **Reviewed**: v0.10 had an independent security review. Its findings (among them a script injection through a bro's name and links on a seed disk) are fixed in v0.10.1, each with a test in `tests/unit/test_security.py`. A second independent audit of v0.10.10 is handled in v0.10.11, and its re-check (R1 to R8) in v0.10.12, with a test per finding in `tests/unit/test_audit.py`.
 - **Recommended on TrueNAS**: the bro-backup folder as its own dataset with a quota and daily snapshots (the installer does this). That protects your bros against ransomware.
 

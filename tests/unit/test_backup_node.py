@@ -94,6 +94,22 @@ class SelfCheck(unittest.TestCase):
             rows = [c for c in selfcheck.selfcheck_checks() if c["name"] == "Folders to back up"]
         self.assertEqual([c["status"] for c in rows], ["ok"])
 
+    def test_stolen_nas(self):
+        sends, node = {"destinations": [{"id": "d1"}]}, {"destinations": []}
+        def row(value, st, **env):
+            env = dict(env, **({"BRO_DATASET_ENCRYPTION": value} if value else {}))
+            with mock.patch.dict(selfcheck.os.environ, env):
+                r = selfcheck.theft_row(st)
+            return r and (r[2], r[3])
+        self.assertEqual(row("none 2026-12-28", sends)[0], "warn")
+        self.assertIn("2026-12-28", row("none 2026-12-28", sends)[1])
+        self.assertEqual(row("key 2026-12-28", sends)[0], "warn")
+        self.assertEqual(row("none 2026-12-28", node)[0], "info")  # no keys of its own backups
+        self.assertEqual(row("passphrase 2026-12-28", sends)[0], "ok")
+        self.assertEqual(row("encrypted", sends)[0], "info")
+        self.assertIsNone(row("", sends))  # another host: nothing known, nothing said
+        self.assertEqual(row("", sends, BRO_DATA_ID="x")[0], "info")
+
 
 if __name__ == "__main__":
     unittest.main()

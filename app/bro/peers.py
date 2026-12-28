@@ -1,6 +1,6 @@
-# version : 1.2.0
+# version : 1.3.0
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/peers.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -30,13 +30,13 @@ import secrets
 import shutil
 import threading
 
-from . import kept, lan, procs, receiving
+from . import escrow, kept, lan, procs, receiving
 from .core import (
     version_or_none,
     clean_name,
-    ESCROW_DIR,
     RECEIVE_DIR,
     VERSION,
+    recv_activity,
     dest_ports,
     get_dest,
     human_bytes,
@@ -423,7 +423,8 @@ def dir_size(path):
 
 
 def revoke_receiver(user, delete_data=False, reason="revoked"):
-    """Stop storing a bro's backups: login gone, key copy gone, a tombstone for a clear answer."""
+    """Stop storing a bro's backups: login gone, a tombstone for a clear answer. His key copy stays a few days, because
+    a thief with his NAS can say goodbye too."""
     with mutate() as st:
         r = st["receivers"].pop(user, None)
         if r and r.get("accepted"):
@@ -431,10 +432,12 @@ def revoke_receiver(user, delete_data=False, reason="revoked"):
                                                   "pw_sha": r.get("pw_sha"), "at": iso(now()), "reason": reason}
         st.setdefault("pending_deletes", {}).pop(user, None)
     receiving.remove_rest_user(user)
-    try:
-        os.remove(os.path.join(ESCROW_DIR, f"{user}.json"))
-    except FileNotFoundError:
-        pass
+    escrow.retire(user)
+    if not delete_data and os.path.isdir(os.path.join(RECEIVE_DIR, user)):
+        try:
+            kept.sweep(user)  # what he deleted in the last hour shows right away, with Put back
+        except OSError as e:
+            log.warning("Could not look for deleted files of %s: %s", user, e)
     if delete_data:
         delete_data_now(user)
     return r
@@ -448,6 +451,7 @@ def delete_data_now(user):
     size = dir_size(path) if os.path.isdir(path) else 0
     shutil.rmtree(path, ignore_errors=True)
     kept.forget(user)  # deleted on purpose by the owner of this NAS: nothing is kept
+    escrow.forget(user)
     with mutate() as st2:
         st2.setdefault("pending_deletes", {}).pop(user, None)
     log.info("Deleted the data of %s (%s)", user, human_bytes(size))
@@ -469,7 +473,9 @@ def leftover_data():
         t = (st.get("revoked") or {}).get(user) or {}
         pdel = (st.get("pending_deletes") or {}).get(user)
         out.append({"user": user, "name": t.get("name") or user, "size": dir_size(path), "since": t.get("at"),
-                    "reason": t.get("reason"), "delete_after": pdel["after"] if pdel else None})
+                    "reason": t.get("reason"), "keys": len(escrow.old(user)), "busy": recv_activity.get(user),
+                    "kept": kept.stats.get(user),
+                    "delete_after": pdel["after"] if pdel else None})
     return out
 
 
@@ -480,13 +486,27 @@ def cancel_delete(user):
 
 def run_scheduled_deletes():
     for user, item in list((load_state().get("pending_deletes") or {}).items()):
-        if parse(item["after"]) <= now():
+        if parse(item["after"]) <= now() and not recv_activity.get(user):  # not while it is copied to a disk
             try:
                 size = delete_data_now(user)
                 notify(f"Deleted the backups of {item.get('name') or user}",
                        f"As he asked, {human_bytes(size)} was deleted from your NAS.", priority="default")
             except Exception as e:
                 log.warning("Scheduled delete of %s failed: %s", user, e)
+
+
+def new_recovery_code(user):
+    """A key copy sealed with another recovery code came in. The owner did that, or whoever has his NAS."""
+    with mutate() as st:
+        r = st["receivers"].get(user)
+        if not r or not _due(r.get("new_code_told"), 24 * 3600):  # one a day: a login cannot flood you
+            return
+        r["new_code_told"] = iso(now())
+        name = r.get("bro_name") or r["name"]
+    notify(f"{name} made a new recovery code",
+           f"Did he do that because someone else knows the old one? Then open Key copies next to {name} and delete the "
+           f"old ones. If it was not him, his NAS may be in the wrong hands: his older key copies stay here for "
+           f"{escrow.KEEP_DAYS} days, so he can still recover with his old code.", priority="default")
 
 
 def receive_goodbye(user, p):
@@ -514,6 +534,10 @@ def receive_goodbye(user, p):
                             f"{local_time(iso(after))[:10]}. You can keep them or delete them sooner on the overview.")
         elif size:
             msgs.append(f"His backups ({human_bytes(size)}) stay on your NAS until you delete them on the overview.")
+        if escrow.old(user) and (size or kept.stats.get(user)):
+            msgs.append("Was this not him, because his NAS was stolen? "
+                        + ("Click Put back on the overview, then " if kept.stats.get(user) else "Click ")
+                        + f"Copy to disk, within {escrow.KEEP_DAYS} days: after that his key copies here are gone.")
         notify(f"{name} stopped backing up to you", " ".join(msgs) or "He had no data here.", priority="default")
     return {"ok": True}
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Installing an update: the app only asks (a file), the NAS installs it. And the installer's cron job."""
 import importlib.util
+import io
 import json
 import os
 import tempfile
@@ -184,6 +185,35 @@ class Installer(unittest.TestCase):
         with self.assertRaises(self.ti.ApiError):
             self.ti.mark_data_folder("tank")
         self.assertEqual(os.listdir(d), [])
+
+    def test_dataset_encryption(self):
+        e = self.ti.dataset_encryption
+        self.assertEqual(e({"id": "tank/a", "encrypted": False, "key_format": {"value": None}}), "none")
+        self.assertEqual(e({"id": "tank/a", "encrypted": True, "key_format": {"value": "PASSPHRASE"}}), "passphrase")
+        self.assertEqual(e({"id": "tank/a", "encrypted": True, "key_format": "HEX"}), "key")
+        self.assertEqual(e(None), "")
+        self.assertEqual(e({"id": "tank/a"}), "")  # never claim what TrueNAS did not say
+        inherited = {"id": "tank/a", "encrypted": True, "encryption_root": "tank", "key_format": {"value": None}}
+        with mock.patch.object(self.ti, "query_dataset", return_value={"id": "tank", "encrypted": True,
+                                                                       "key_format": {"value": "HEX"}}):
+            self.assertEqual(e(inherited), "key")
+        with mock.patch.object(self.ti, "query_dataset", return_value=None):
+            self.assertEqual(e(inherited), "encrypted")
+
+    def test_theft_warning(self):
+        def said(kind, exists):
+            with mock.patch("sys.stdout", io.StringIO()) as out:
+                self.ti.theft_warning(kind, "tank/bro-backup", exists)
+            return out.getvalue()
+        self.assertIn("will not be encrypted", said("none", False))
+        self.assertIn("Answer n below", said("none", False))
+        self.assertIn("cannot get it afterwards", said("none", True))
+        self.assertIn("not a stolen NAS", said("key", True))
+        self.assertIn("passphrase", said("passphrase", True))
+        self.assertEqual(said("", True) + said("encrypted", True), "")
+        self.assertNotIn("BRO_DATASET_ENCRYPTION", self.ti.compose("tank", [], 8484))
+        self.ti.ENCRYPTION = "none 2026-12-28"
+        self.assertIn('BRO_DATASET_ENCRYPTION: "none 2026-12-28"', self.ti.compose("tank", [], 8484))
 
     def test_compose_says_who_installs(self):
         self.assertNotIn("BRO_UPDATER", self.ti.compose("tank", [], 8484))

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="{{ url_for('index') }}#receivers">← Overview</a></p>
+<h1>Key copies of {{ name }}</h1>
+<p class="sub">Sealed with his recovery code: you cannot open them, and neither can anyone else without that code.</p>
+
+<section>
+  <p>{{ name }}'s NAS sends a new key copy when something changes. The one it replaces stays here for {{ keep_days }} days, at most one per day. That helps when his NAS was stolen and someone replaced the newest one.</p>
+  <table>
+    <tr><th>Stored</th><th>Replaced</th><th></th></tr>
+    {% if current %}
+    <tr><td>{{ current.stored|ltime }}</td><td><span class="badge ok">newest</span></td>
+      <td class="muted">Help code on the overview</td></tr>
+    {% endif %}
+    {% for c in old %}
+    <tr><td>{{ c.stored|ltime }}{% if c.other_code %}<br><span class="warn">other recovery code than the newest</span>{% endif %}</td>
+      <td>{{ c.replaced|ltime }}<br><span class="muted">deleted after {{ c.until|ltime }}</span></td>
+      <td>{% if r %}<form class="inline" method="post" action="{{ url_for('receiver_key_copy_help', user=user) }}"
+              data-confirm="Create a help code for this older key copy? Only do this when {{ name }} asks for it himself. Check that it is really him, for example by calling him.">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="copy" value="{{ c.id }}">
+          <button class="ghost">Help code</button></form>{% endif %}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">No older key copies.</td></tr>
+    {% endfor %}
+  </table>
+  {% if not r %}<p class="muted">{{ name }} no longer backs up here, so a help code no longer works. Use <strong>Copy to disk</strong> on the overview: these key copies go along.</p>{% endif %}
+</section>
+
+{% if old %}
+<section>
+  <h2>Delete old copies</h2>
+  <p>Do this when {{ name }} made a new recovery code because someone else knows the old one: the old code still opens these copies.{% if not r %} After this, his backup here can only be opened with his emergency key file.{% endif %}</p>
+  <form method="post" action="{{ url_for('receiver_key_copies_delete', user=user) }}" style="max-width:420px">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% include "_reauth.html" %}
+    <p><button class="danger">Delete old copies</button></p>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

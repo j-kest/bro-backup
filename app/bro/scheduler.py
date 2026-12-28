@@ -1,6 +1,6 @@
-# version : 1.9.0
+# version : 1.9.1
 # created by : JK and CF
-# last edited : 21/12/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from . import alarm, backup, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, temps, updates, urbackup
+from . import alarm, backup, escrow, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, temps, updates, urbackup
 from .core import (
     receive_only,
     CODE_DAYS,
@@ -198,6 +198,7 @@ def scheduler():
                 if time.time() - last_usage > 3600:
                     last_usage = time.time()
                     kept.sweep_all()
+                    escrow.sweep()
                     refresh_receive_stats()
                     stats.sample_daily()
                     stats.check_running_out()
@@ -255,6 +256,7 @@ def expire_codes():
                 del st["receivers"][user]
             elif r.get("help_token") and parse(r["help_created"]) < limit:
                 r.pop("help_token", None)
+                r.pop("help_copy", None)
     for user in gone:
         receiving.remove_rest_user(user)
     peers.expire_tombstones()

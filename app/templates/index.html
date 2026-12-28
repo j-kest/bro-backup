@@ -330,6 +330,7 @@
         {% if r.accepted and r.usage %}<form class="inline" method="post" action="{{ url_for('receiver_pickup', user=r.user) }}"
               data-confirm="Copy the backup of {{ r.name }} to a disk? It stays encrypted: only he can open it, with his recovery code. Use this when his NAS is gone and he wants his data back fast.">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Copy to disk</button></form>{% endif %}
+        {% if r.old_keys %}<a class="btn ghost" href="{{ url_for('receiver_key_copies', user=r.user) }}">Key copies</a>{% endif %}
         <a class="btn danger" href="{{ url_for('receiver_remove', user=r.user) }}">{% if r.accepted %}Stop{% else %}Cancel code{% endif %}</a></td>
     </tr>
     {% endfor %}
@@ -357,11 +358,20 @@
     <tr>
       <td><strong>{{ x.name }}</strong>
         {% if x.since %}<br><span class="muted">{% if x.reason == 'left' %}stopped backing up{% else %}you stopped storing{% endif %} {{ x.since|ltime }}</span>{% endif %}
-        {% if x.delete_after %}<br><span class="warn">he asked to delete it: deleted on {{ x.delete_after|ltime }}</span>{% endif %}</td>
+        {% if x.delete_after %}<br><span class="warn">he asked to delete it: deleted on {{ x.delete_after|ltime }}</span>{% endif %}
+        {% if x.kept %}<br><span class="muted">deleted by him, kept until {{ x.kept.until }}: {{ x.kept.bytes|bytes }}</span>
+        <form class="inline" method="post" action="{{ url_for('receiver_put_back', user=x.user) }}"
+              data-confirm="Put back everything that was deleted from the backup of {{ x.name }} in the last days?">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost" style="padding:2px 8px">Put back</button></form>{% endif %}
+        {% if x.busy %}<br><span class="warn">{{ x.busy }}…</span>{% endif %}</td>
       <td>{{ x.size|bytes }}</td>
       <td style="white-space:nowrap">
         {% if x.delete_after %}<form class="inline" method="post" action="{{ url_for('leftover_keep', user=x.user) }}">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Keep</button></form>{% endif %}
+        {% if x.size %}<form class="inline" method="post" action="{{ url_for('receiver_pickup', user=x.user) }}"
+              data-confirm="Copy the backup of {{ x.name }} to a disk? It stays encrypted: only he can open it, with his recovery code. {% if not x.keys %}There is no key copy of him here any more, so he also needs his emergency key file.{% endif %}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Copy to disk</button></form>{% endif %}
+        {% if x.keys %}<a class="btn ghost" href="{{ url_for('receiver_key_copies', user=x.user) }}">Key copies</a>{% endif %}
         <form class="inline" method="post" action="{{ url_for('leftover_delete', user=x.user) }}"
               data-confirm="Delete the backups of {{ x.name }} for good? This cannot be undone.">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}">

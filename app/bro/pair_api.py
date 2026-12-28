@@ -1,12 +1,11 @@
-# version : 1.2.0
+# version : 1.3.0
 # created by : JK and CF
-# last edited : 13/11/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/pair_api.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
 """The API bros talk to, only reachable through dumbpipe."""
 
-import json
 import os
 import secrets
 import threading
@@ -14,10 +13,9 @@ import time
 
 from flask import Flask, Response, jsonify, request
 
-from . import lan, pairing, peers, probro, receiving, scheduler, space
+from . import escrow, lan, pairing, peers, probro, receiving, scheduler, space
 from .core import (
     clean_name,
-    ESCROW_DIR,
     SPEED_MAX_BYTES,
     SPEED_PART,
     SPEED_SECONDS,
@@ -103,7 +101,7 @@ def bro_status_api():
     return jsonify(usage=stats.get("usage", 0), disk=disk, snapshots=stats.get("snapshots", 0),
                    limit_kib=lim, limit_for=lim_for,
                    quota_gib=r.get("quota_gib", 0), name=settings()["name"], blocked=bool(r.get("quota_blocked")),
-                   escrow=os.path.exists(os.path.join(ESCROW_DIR, f"{user}.json")), v=VERSION)
+                   escrow=escrow.has(user), v=VERSION)
 
 
 @pair_app.post("/bro/hello")
@@ -167,12 +165,8 @@ def bro_escrow_put():
     blob = (request.get_json(force=True, silent=True) or {}).get("blob")
     if not isinstance(blob, dict) or not {"salt", "nonce", "ct"} <= set(blob):
         return jsonify(error="Invalid key copy"), 400
-    os.makedirs(ESCROW_DIR, exist_ok=True)
-    path = os.path.join(ESCROW_DIR, f"{user}.json")
-    with open(path + ".tmp", "w") as f:
-        json.dump({"blob": blob, "stored": iso(now())}, f)
-    os.chmod(path + ".tmp", 0o600)
-    os.replace(path + ".tmp", path)
+    if escrow.store(user, blob):
+        peers.new_recovery_code(user)
     return jsonify(ok=True)
 
 
@@ -183,11 +177,12 @@ def bro_recover():
     st = load_state()
     user = next((u for u, r in st["receivers"].items()
                  if r.get("help_token") and secrets.compare_digest(r["help_token"], tok)), None)
-    path = os.path.join(ESCROW_DIR, f"{user}.json") if user else None
-    if not user or not os.path.exists(path):
+    copy = st["receivers"][user].get("help_copy") if user else None  # an old key copy the bro chose
+    path = (escrow.old_path(user, copy) if copy else escrow.path(user)) if user else None
+    item = escrow.read(path) if path else None
+    if not item:
         return jsonify(error="Unknown or expired help code"), 403
-    with open(path) as f:
-        return jsonify(blob=json.load(f)["blob"], n=st["settings"]["name"])
+    return jsonify(blob=item["blob"], n=st["settings"]["name"])
 
 
 _speed_slot = threading.Semaphore(1)  # one speed test at a time: it may take a pair API thread for 30 s

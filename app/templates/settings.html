@@ -17,7 +17,7 @@
     <p class="err">No recovery code yet. Without a code or a key file you cannot restore anything after a crash.</p>
   {% endif %}
   <form method="post" action="{{ url_for('recovery_new') }}"
-        data-confirm="Create a new recovery code? The old one stops working.">
+        data-confirm="Create a new recovery code? From then on you need the new one. Your bros keep the replaced key copies for 7 days: those still open with the old code. Does someone else know the old code? Then ask your bros to delete them.">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
       {% include "_reauth.html" %}

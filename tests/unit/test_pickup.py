@@ -61,7 +61,7 @@ class BroSide(Base):
         repo = fake_repo(user)
         os.symlink("/etc/passwd", os.path.join(repo, "data", "ab", "link"))  # never copied
         with open(os.path.join(core.ESCROW_DIR, f"{user}.json"), "w") as f:
-            json.dump({"sealed": True}, f)
+            json.dump({"blob": sealed_bundle(user), "stored": core.iso(core.now())}, f)
         target, external, total = pickup.make_pickup(user)
         self.assertTrue(external)
         self.assertTrue(target.startswith(self.seed))

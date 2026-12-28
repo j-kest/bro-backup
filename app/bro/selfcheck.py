@@ -1,6 +1,6 @@
-# version : 1.6.2
+# version : 1.6.3
 # created by : JK and CF
-# last edited : 19/12/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import ssl
 import threading
@@ -20,13 +21,12 @@ import zipfile
 
 from flask import Response, flash, jsonify, redirect, render_template, request, url_for
 
-from . import alarm, backup, dumps, kept, lan, nas, nextcloud, peers, procs, recovery, safety, scheduler, space, updates, urbackup, web
+from . import alarm, backup, dumps, escrow, kept, lan, nas, nextcloud, peers, procs, recovery, safety, scheduler, space, updates, urbackup, web
 from .core import (
     receive_only,
     CONFIG_DIR,
     backups_paused,
     DATA_DIR,
-    ESCROW_DIR,
     GIB,
     IROH_DNS,
     IROH_RELAYS,
@@ -160,6 +160,28 @@ def snap_row(name, paths, add):
             add("This NAS", f"{name}: one moment", "ok", "Files and database come from snapshots of the same moment")
 
 
+def theft_row(st):
+    """Is the data folder readable for whoever steals this NAS? The container cannot see that: the TrueNAS installer
+    puts it in BRO_DATASET_ENCRYPTION, with the date. Without it (another host) only TrueNAS gets a row."""
+    kind, _, day = os.environ.get("BRO_DATASET_ENCRYPTION", "").strip().partition(" ")
+    day = f" (seen by the installer on {day})" if re.fullmatch(r"\d{4}-\d\d-\d\d", day) else ""
+    area, name = "This NAS", "Stolen NAS"
+    if kind == "passphrase":
+        return area, name, "ok", f"The dataset has a passphrase: unreadable once the NAS is switched off{day}"
+    if kind == "encrypted":
+        return area, name, "info", f"The dataset is encrypted{day}. Only a passphrase helps when the whole NAS is stolen"
+    if kind in ("none", "key"):
+        text = "The dataset is not encrypted" if kind == "none" else \
+            "TrueNAS keeps the key of the dataset on this NAS: that protects a lost disk, not a stolen NAS"
+        if not st["destinations"]:
+            return area, name, "info", f"{text}{day}. This NAS holds no keys of backups at bros"
+        return area, name, "warn", f"{text}{day}. Whoever steals it can read your backups at your bros", \
+            'See "A passphrase against theft" and "My NAS was stolen" in the README.'
+    if os.environ.get("BRO_DATA_ID"):  # installed by the TrueNAS installer, before it looked at this
+        return area, name, "info", "Not known whether the dataset is encrypted. Run the full TrueNAS installer once to see it here"
+    return None
+
+
 def selfcheck_checks():
     """Every check is {"area", "name", "status": ok|warn|err|info, "text", "fix"}."""
     out = []
@@ -181,6 +203,9 @@ def selfcheck_checks():
     except OSError as e:
         add("This NAS", "Data folder", "err", f"Not writable: {e.strerror}",
             "Check that the bro-backup folder is mounted at /data and is writable.")
+    row = theft_row(st)
+    if row:
+        add(*row)
     total_quota = sum(int(r.get("quota_gib") or 0) for r in st["receivers"].values())
     if total_quota:
         free = nas.free_space(RECEIVE_DIR) or 0
@@ -464,8 +489,8 @@ def selfcheck_checks():
             add(f"Receiving: {name}", "Last data", "warn",
                 f"Nothing received since {local_time(stats.get('last_seen')) if seen else 'pairing'}",
                 "Ask your bro whether his backups still run.")
-        add(f"Receiving: {name}", "Key copy", "ok" if os.path.exists(os.path.join(ESCROW_DIR, f"{user}.json")) else "warn",
-            "Stored here" if os.path.exists(os.path.join(ESCROW_DIR, f"{user}.json")) else "Not received yet")
+        add(f"Receiving: {name}", "Key copy", "ok" if escrow.has(user) else "warn",
+            "Stored here" if escrow.has(user) else "Not received yet")
     return out
 
 

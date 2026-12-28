@@ -32,7 +32,7 @@
 <section style="max-width:620px">
   <p><strong>What happens</strong></p>
   <ul>
-    <li>His login on your NAS stops working right away, and the copy of his keys is deleted.</li>
+    <li>His login on your NAS stops working right away, and he can no longer fetch the copy of his keys. That copy is deleted after 7 days, or together with his backups.</li>
     <li>{% if linked %}You back up to him too: that continues, and he is told right away.{% else %}His NAS tells him at its next check, within a few hours.{% endif %}</li>
     <li>His encrypted backups ({{ usage|bytes }}) {% if r.accepted %}stay on your NAS until you delete them, unless you choose that below{% else %}do not exist yet: his code was never used{% endif %}.</li>
   </ul>

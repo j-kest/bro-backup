@@ -1,6 +1,6 @@
-# version : 1.9.1
+# version : 1.10.0
 # created by : JK and CF
-# last edited : 21/12/2026
+# last edited : 28/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -27,6 +27,7 @@ from . import (
     charts,
     checks,
     dumps,
+    escrow,
     incoming,
     kept,
     lan,
@@ -59,7 +60,6 @@ from .core import (
     CODE_DAYS,
     DEFAULT_EXCLUDES,
     DUMBPIPE,
-    ESCROW_DIR,
     GIB,
     NAS_DIR,
     REST_SERVER,
@@ -386,6 +386,9 @@ def setup():
             flash(f"Recovered from the disk copied by {m['from']}: {len(bundle.get('destinations') or [])} bro(s) back. "
                   "Go to Restore next to " + (d["name"] if d else "your bro") + ": it restores from the disk, "
                   "no internet needed.", "ok")
+            if m["older_keys"]:
+                flash(f"This came from an older key copy, of {local_time(m['older_keys'])}: the newest one on the disk "
+                      "does not open your backup. Check your settings and bros.", "ok")
         elif help_code or rcode:
             if not (help_code and rcode):
                 raise ValueError("To recover you need both the help code from your bro and your recovery code.")
@@ -438,7 +441,8 @@ def recovery_page():
 
 @app.post("/recovery-code/new")
 def recovery_new():
-    """A new code replaces the key copies at every bro: the old code then opens nothing. So: password (and code)."""
+    """A new code replaces the key copies at every bro: the old code then only opens the replaced ones, which a bro
+    keeps for escrow.KEEP_DAYS days. So: password (and code)."""
     if not _reauth_ok():
         return _reauth_failed(url_for("settings_page") + "#recovery")
     had = bool((load_state().get("recovery") or {}).get("key"))
@@ -447,9 +451,10 @@ def recovery_new():
     vault()["show_rc"] = code
     log.warning("New recovery code made from %s", request.remote_addr)
     if had:
-        notify("Recovery code replaced", f"A new recovery code was made from {request.remote_addr}. The old code no "
-               "longer opens the key copies at your bros. If that was not you, change your password and make a new "
-               "code yourself.", priority="high")
+        notify("Recovery code replaced", f"A new recovery code was made from {request.remote_addr}. Your bros keep "
+               f"the replaced key copies for {escrow.KEEP_DAYS} days, and those still open with the old code. If someone "
+               "else knows the old code, ask your bros to delete them (Key copies next to your name). If this was not "
+               "you, change your password and make a new code yourself.", priority="high")
     return redirect(url_for("recovery_page"))
 
 
@@ -499,7 +504,7 @@ def index():
         receivers.append({"user": user, "name": r.get("bro_name") or r["name"], "quota_gib": r["quota_gib"],
                           "accepted": r.get("accepted"), "created": r["created"],
                           "usage": stats.get("usage"), "last_seen": stats.get("last_seen"),
-                          "escrow": os.path.exists(os.path.join(ESCROW_DIR, f"{user}.json")),
+                          "escrow": escrow.has(user), "old_keys": len(escrow.old(user)),
                           "busy": recv_activity.get(user), "import_error": r.get("import_error"),
                           "blocked": r.get("quota_blocked"), "pickup": r.get("pickup"), "ref": r.get("ref"),
                           "request": r.get("space_request"), "kept": kept.stats.get(user),
@@ -682,6 +687,9 @@ def receiver_remove(user):
 def leftover_delete(user):
     if not _reauth_ok():
         return _reauth_failed(url_for("index"))
+    if recv_activity.get(user):
+        flash(f"Busy right now: {recv_activity[user]}. Try again when it is done.", "err")
+        return redirect(url_for("index"))
     try:
         size = peers.delete_data_now(user)
         flash(f"Deleted ({human_bytes(size)}).", "ok")
@@ -702,15 +710,19 @@ def leftover_keep(user):
 @app.post("/receiver/<user>/put-back")
 def receiver_put_back(user):
     """Undo what a bro deleted in the last days (or what someone deleted with his login)."""
-    r = load_state()["receivers"].get(user)
-    if not r:
+    st = load_state()
+    r = st["receivers"].get(user)  # or a bro that stopped: a thief can delete everything and then say goodbye
+    t = r or next((x for x in peers.leftover_data() if x["user"] == user), None)
+    if not t:
         abort(404)
-    name = r.get("bro_name") or r["name"]
+    name = t.get("bro_name") or t["name"]
     try:
         files, size = kept.restore(user)
-        scheduler.refresh_receive_stats(only=user)
-        flash(f"Put back {files} file(s) ({human_bytes(size)}) in {name}'s backup. Ask {name} to run a full check "
-              "(Restore, Run a full check) before he cleans up again.", "ok")
+        if r:
+            scheduler.refresh_receive_stats(only=user)
+        flash(f"Put back {files} file(s) ({human_bytes(size)}) in {name}'s backup. " + (
+            f"Ask {name} to run a full check (Restore, Run a full check) before he cleans up again." if r else
+            "You can now copy it to a disk."), "ok")
     except (ValueError, OSError) as e:
         flash(f"Not put back: {e}", "err")
     return redirect(url_for("index"))
@@ -800,6 +812,50 @@ def receiver_help(user):
               f"It works for {CODE_DAYS} days.", "ok")
     except Exception as e:
         flash(str(e), "err")
+    return redirect(url_for("index"))
+
+
+def _key_copies_of(user):
+    """(name, receiver or None) for the page with key copies: a bro, or one that stopped and left old copies."""
+    st = load_state()
+    r = st["receivers"].get(user)
+    if not r and not escrow.old(user):
+        abort(404)
+    t = r or (st.get("revoked") or {}).get(user) or {}
+    return t.get("bro_name") or t.get("name") or user, r
+
+
+@app.get("/receiver/<user>/key-copies")
+def receiver_key_copies(user):
+    name, r = _key_copies_of(user)
+    current = escrow.read(escrow.path(user)) if r else None
+    return render_template("key_copies.html", user=user, name=name, r=r, current=current, old=escrow.old(user),
+                           keep_days=escrow.KEEP_DAYS)
+
+
+@app.post("/receiver/<user>/key-copies/help")
+def receiver_key_copy_help(user):
+    if user not in load_state()["receivers"]:
+        abort(404)
+    try:
+        vault()["help_code"] = {"code": pairing.make_help_code(user, request.form.get("copy") or None), "for": user}
+        flash("Help code for an older key copy created. Your bro needs the recovery code he had at that time. "
+              f"It works for {CODE_DAYS} days and replaces an earlier help code.", "ok")
+    except RuntimeError as e:
+        flash(str(e), "err")
+        return redirect(url_for("receiver_key_copies", user=user))
+    return redirect(url_for("index") + "#receivers")
+
+
+@app.post("/receiver/<user>/key-copies/delete")
+def receiver_key_copies_delete(user):
+    name, _r = _key_copies_of(user)
+    if not _reauth_ok():
+        return _reauth_failed(url_for("receiver_key_copies", user=user))
+    n = escrow.delete_old(user)
+    log.warning("%s old key copies of %s deleted from %s", n, user, request.remote_addr)
+    notify(f"Old key copies of {name} deleted", f"{n} deleted from {request.remote_addr}.", priority="high")
+    flash(f"{n} old key {'copy' if n == 1 else 'copies'} of {name} deleted.", "ok")
     return redirect(url_for("index"))
 
 
@@ -1032,7 +1088,7 @@ def dest_restore_source(dest_id):
 
 @app.post("/receiver/<user>/pickup")
 def receiver_pickup(user):
-    """Copy a bro's backup to a disk, so he can pick it up after a crash."""
+    """Copy a bro's backup to a disk, so he can pick it up after a crash. Also for a bro that stopped."""
     try:
         target, external, total = pickup.make_pickup(user)
         where = "the external disk" if external else "the bro-backup folder (no external disk mounted)"
