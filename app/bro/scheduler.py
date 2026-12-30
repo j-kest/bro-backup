@@ -1,6 +1,6 @@
-# version : 1.9.1
+# version : 1.16.0
 # created by : JK and CF
-# last edited : 28/12/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -207,6 +207,7 @@ def scheduler():
                     alarm.remind()
                     urbackup.check()
                     m365_secret_check()
+                    recovery.remind_test()
                     readonly_check()
                 try:
                     temps.sample()  # every 10 minutes; nothing when the kernel shows no disk temperatures

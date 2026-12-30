@@ -1,6 +1,6 @@
-# version : 1.10.0
+# version : 1.16.0
 # created by : JK and CF
-# last edited : 28/12/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -431,12 +431,31 @@ def recovery_page():
     if request.method == "POST":
         if code and recovery.norm_recovery_code(request.form.get("last", "")) == recovery.norm_recovery_code(code)[-4:]:
             vault().pop("show_rc", None)
+            recovery.confirm()
             flash("Recovery code confirmed. Keep it safe, it will never be shown again.", "ok")
             return redirect(url_for("index"))
         flash("The last 4 characters do not match. Look again at what you wrote down.", "err")
     if not code:
         return redirect(url_for("index"))
     return render_template("recovery.html", code=code)
+
+
+@app.post("/recovery-code/test")
+def recovery_test():
+    """Type the whole code to check that you still have the right one. Changes nothing, and the code is not kept."""
+    st = load_state()
+    if not st["recovery"].get("key"):
+        flash("There is no recovery code yet: create one first.", "err")
+    elif recovery.test_code(request.form.get("rc", "")):
+        at = [d["name"] for d in st["destinations"] if d.get("escrow_at") and d.get("mode") != "revoked"]
+        flash("This is the right recovery code. " + (
+            f"With it and a help code from {' or '.join(at)} you get everything back after a crash." if at else
+            "No bro has a copy of your keys yet: you also need that to recover after a crash."), "ok")
+        log.info("Recovery code tested: correct")
+    else:
+        flash("This is not your current recovery code. Check for a typo, or whether you kept an older one. Cannot find "
+              "the right one? Create a new one now: that only works while this NAS still runs.", "err")
+    return redirect(url_for("settings_page") + "#recovery")
 
 
 @app.post("/recovery-code/new")
@@ -526,7 +545,7 @@ def index():
                            invite_code=vault().pop("invite_code", None),
                            help_code=vault().pop("help_code", None),
                            seeds=nas.scan_seeds(), seed_root=root, seed_external=external,
-                           seed_free=nas.free_space(root), has_rc=bool(st["recovery"].get("key")),
+                           seed_free=nas.free_space(root), has_rc=bool(st["recovery"].get("key")), rc_due=recovery.test_due(st),
                            leftovers=peers.leftover_data(), update=updates.available(),
                            update_requested=updates.requested(), updater=updates.updater(),
                            space=space.measure(), alarm=alarm.active(), safety=safety.compute(st),

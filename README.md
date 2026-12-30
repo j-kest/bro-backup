@@ -290,7 +290,7 @@ It is a warning, not a virus scanner: ransomware that changes only a few files a
 
 ## Integrity check and repair
 
-Every week BRO Backup reads 2% of your backup at each bro to check it. **Restore → Run a full check** reads all of it. When either finds damaged data, the overview turns red and the Restore page offers **Repair**. That follows [restic's own procedure](https://restic.readthedocs.io/en/stable/077_troubleshooting.html): remove the damaged files at your bro, send the missing data again from your NAS, remove from old versions what can no longer be recovered, and check everything again. Damage like this usually comes from a disk or memory problem at your bro, so he should check his disks first. Repair needs your bro to have append-only switched off.
+Every week BRO Backup reads the next part of your backup at each bro to check it: about 3%, so all of it gets its turn in about 33 weeks. **Restore → Run a full check** reads all of it. When either finds damaged data, the overview turns red and the Restore page offers **Repair**. That follows [restic's own procedure](https://restic.readthedocs.io/en/stable/077_troubleshooting.html): remove the damaged files at your bro, send the missing data again from your NAS, remove from old versions what can no longer be recovered, and check everything again. Damage like this usually comes from a disk or memory problem at your bro, so he should check his disks first. Repair needs your bro to have append-only switched off.
 
 ## Safety score
 
@@ -302,7 +302,7 @@ The overview opens with one number: how safe your data is, out of 100, with the 
 | 15 | A second bro with one |
 | 15 | A passed restore test this month at every such bro |
 | 10 | No damage found in your backups |
-| 10 | A recovery code |
+| 10 | A recovery code that you confirmed (one made before 1.16.0 counts) |
 | 5 | A key copy at a bro |
 | 10 | Notifications (ntfy or email) |
 | 5 | The ransomware alarm on, and not going off |
@@ -311,7 +311,7 @@ Without a recent copy at a bro the score stays at 20 or lower; with the ransomwa
 
 ## Self-check
 
-**Self-check** in the menu checks this NAS, the internet connection and every bro in one go, and says what to fix: is the data folder writable, does it protect your keys when the NAS is stolen (on TrueNAS), how full is its disk, is `/nas` mounted read-only, are the selected folders there, can each folder be read from a ZFS snapshot, is the time zone set, are all parts running, is the recovery code set, are notifications set up, can the relay servers be reached, does every bro answer and how fast, did the last backup and restore test pass, and is data still coming in from the bros that back up to you. Nothing is changed. The result is also part of the diagnostics bundle.
+**Self-check** in the menu checks this NAS, the internet connection and every bro in one go, and says what to fix: is the data folder writable, does it protect your keys when the NAS is stolen (on TrueNAS), how full is its disk, is `/nas` mounted read-only, are the selected folders there, can each folder be read from a ZFS snapshot, is the time zone set, are all parts running, is the recovery code set and tested in the last year, are notifications set up, can the relay servers be reached, does every bro answer and how fast, did the last backup and restore test pass, and is data still coming in from the bros that back up to you. Nothing is changed. The result is also part of the diagnostics bundle.
 
 ## Notifications
 
@@ -403,6 +403,8 @@ Whoever finds the disk only sees encrypted blocks.
 5. Restore your files, then click **Resume backups** for each bro.
 
 Was your NAS stolen? Then follow [My NAS was stolen](#my-nas-was-stolen) instead: these steps bring back the logins that the thief has too.
+
+**Test your recovery code** under **Settings, System, Recovery code**: look it up where you keep it and type it in. It changes nothing. A year after you made or last tested it, you get a notification and a banner on the overview. The test compares the code with the one your key copies are sealed with; it does not fetch a copy from a bro.
 
 Lost your recovery code? Create a new one in Settings while your NAS still works. Settings also offers a downloadable emergency key file.
 

@@ -276,6 +276,9 @@ diagnostics bundle (Logs page) of both bros and send it along.
   within 10 minutes. Change it to an address where nothing is (for example 192.168.x.254) and Save: after about
   20 minutes a notification "The address ... is no longer this NAS" and a red banner on the overview, once. Put
   the right address back: the banner is gone after the next check.
+- [ ] **77. Test the recovery code.** Settings, System, Recovery code: type a wrong code and click *Test my recovery
+  code*: "not your current recovery code". Type the right one, also in small letters without dashes: "the right
+  recovery code", and the section says "tested" with the time. The key copies at bob keep their time.
 
 ### Help
 

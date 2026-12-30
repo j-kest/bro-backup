@@ -1,6 +1,6 @@
-# version : 1.8.1
+# version : 1.16.0
 # created by : JK and CF
-# last edited : 23/12/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/backup.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -892,15 +892,18 @@ def run_backup(dest_id, scheduled=False):
 
         last_check = parse(d.get("last_check"))
         if not last_check or now() - last_check >= datetime.timedelta(days=7):
-            activity[dest_id] = "Integrity check (2% sample)"
-            p = restic(d, "--retry-lock", "2m", "check", "--read-data-subset=2%")
+            part = next_check_part(d)
+            activity[dest_id] = f"Integrity check (part {part} of {CHECK_PARTS})"
+            p = restic(d, "--retry-lock", "2m", "check", f"--read-data-subset={part}/{CHECK_PARTS}")
             if locked(p):  # not a result: check again next time
                 warning = (warning + "\n" if warning else "") + \
                     f"Integrity check postponed to the next backup: your bro's copy is in use ({lock_note(p)})."
             elif p.returncode != 0:
-                checks.record_check(dest_id, p, full=False)
+                if checks.record_check(dest_id, p, full=False)["packs"]:
+                    update_dest(dest_id, last_check_part=part)  # damage known: the retry reads the next part
                 raise JobError("Integrity check found problems:\n" + last_lines(p.stderr))
-            update_dest(dest_id, last_check=iso(now()))
+            else:
+                update_dest(dest_id, last_check=iso(now()), last_check_part=part)
 
         if d.get("fail_notified"):
             notify(f"BRO Backup to {d['name']} works again", "The last backup succeeded.", priority="default")
@@ -945,6 +948,15 @@ def run_backup(dest_id, scheduled=False):
 
 
 RUNS_MAX = 500
+
+
+CHECK_PARTS = 33  # the weekly check reads one part of the backup, about 3%: everything had its turn after 33 weeks
+
+
+def next_check_part(d):
+    """Which part the next weekly check reads, 1 to CHECK_PARTS. restic picks a part by the first byte of the name of
+    each data file, so a file stays in its part when others are added. The name starts with last_: not in the key copy."""
+    return int(d.get("last_check_part") or 0) % CHECK_PARTS + 1
 
 
 def record_run(dest_id, outcome):

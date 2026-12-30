@@ -1,4 +1,4 @@
-# version : 1.6.4
+# version : 1.16.0
 # created by : JK and CF
 # last edited : 30/12/2026
 # Name : bro-backup (bro/selfcheck.py)
@@ -355,7 +355,16 @@ def selfcheck_checks():
             "Resume them at the top of the overview.")
     rc = st["recovery"]
     if rc.get("key"):
-        add("This NAS", "Recovery code", "ok", f"Set on {local_time(rc.get('created'))}")
+        text = f"Set on {local_time(rc.get('created'))}" + (
+            f", tested {local_time(rc['tested'])}" if rc.get("tested") else "")
+        if rc.get("confirmed") is False and not receive_only(s):
+            add("This NAS", "Recovery code", "warn", text + ", but you never confirmed that you wrote it down",
+                "Test it under Settings, System, Recovery code. Do you not have it? Make a new one there.")
+        elif recovery.test_due(st):
+            add("This NAS", "Recovery code", "warn", text + ": more than a year ago",
+                "Look it up and test it under Settings, System, Recovery code.")
+        else:
+            add("This NAS", "Recovery code", "ok", text)
     else:
         add("This NAS", "Recovery code", "err", "Not set", "Create one under Overview, recovery code.")
     ch = notification_channels(s)

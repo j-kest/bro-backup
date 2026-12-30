@@ -79,6 +79,9 @@
 {% if not has_rc and not s.receive_only %}
   <div class="banner warn">You do not have a recovery code yet. <a href="{{ url_for('settings_page') }}#recovery">Create one in Settings</a>, otherwise you cannot restore anything after a crash.</div>
 {% endif %}
+{% if rc_due %}
+  <div class="banner warn">Do you still have your recovery code? It is more than a year since you made or tested it. <a href="{{ url_for('settings_page') }}#recovery">Test it in Settings</a>.</div>
+{% endif %}
 
 {% if s.sources and not s.receive_only %}
 <section class="safety">

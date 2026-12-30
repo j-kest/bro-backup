@@ -1,6 +1,6 @@
-# version : 0.10
+# version : 1.16.0
 # created by : JK and CF
-# last edited : 01/11/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/recovery.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -8,6 +8,7 @@
 
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -25,8 +26,10 @@ from .core import (
     load_state,
     log,
     mutate,
+    notify,
     now,
     parse,
+    receive_only,
     sha256,
     update_dest,
 )
@@ -51,9 +54,56 @@ def set_recovery_code(code):
     salt = secrets.token_bytes(16)
     with mutate() as st:
         st["recovery"] = {"salt": salt.hex(), "key": derive_key(code, salt).hex(),
-                          "created": iso(now())}
+                          "created": iso(now()), "confirmed": False}  # until you show that you wrote it down
         for d in st["destinations"]:
             d.pop("escrow_hash", None)  # resend with the new key
+
+
+TEST_DAYS = 365  # this long after you last typed the code, you are asked to test it again
+
+
+def confirm():
+    """The last characters were typed right after the code was shown: it was written down."""
+    with mutate() as st:
+        st["recovery"]["confirmed"] = True
+
+
+def test_code(code):
+    """Is this the recovery code that opens the newest key copies at your bros? Stores when it was right."""
+    rec = load_state()["recovery"]
+    if not rec.get("key") or not norm_recovery_code(code):
+        return False
+    if not hmac.compare_digest(derive_key(code, bytes.fromhex(rec["salt"])).hex(), rec["key"]):
+        return False
+    with mutate() as st:
+        if st["recovery"].get("key") != rec["key"]:  # replaced by a new code meanwhile
+            return False
+        st["recovery"].update(tested=iso(now()), confirmed=True)
+        st["recovery"].pop("reminded", None)
+    return True
+
+
+def test_due(st=None):
+    """A year since the code was made or last tested? Not on a backup node: it has no backups to get back."""
+    st = st or load_state()
+    rec = st["recovery"]
+    last = parse(rec.get("tested") or rec.get("created"))
+    return bool(rec.get("key") and last and not receive_only(st["settings"])
+                and now() - last >= datetime.timedelta(days=TEST_DAYS))
+
+
+def remind_test():
+    """Hourly: one notification when the test is due, and again each year it stays undone."""
+    st = load_state()
+    reminded = parse(st["recovery"].get("reminded"))
+    if not test_due(st) or (reminded and now() - reminded < datetime.timedelta(days=TEST_DAYS)):
+        return
+    with mutate() as st2:
+        st2["recovery"]["reminded"] = iso(now())
+    notify("Do you still have your recovery code?",
+           "It is more than a year since you made or tested it. Look it up where you keep it and type it under Settings, "
+           "System, Recovery code, Test. Lost it? Make a new one there: that only works while this NAS still runs.",
+           priority="default")
 
 
 def recovery_bundle(st):
@@ -121,7 +171,8 @@ def apply_bundle(bundle, key_hex, salt_hex):
             d["mode"] = "hold"
         st["receivers"] = bundle.get("receivers") or {}
         if key_hex:
-            st["recovery"] = {"salt": salt_hex, "key": key_hex, "created": iso(now())}
+            st["recovery"] = {"salt": salt_hex, "key": key_hex, "created": iso(now()),
+                              "tested": iso(now()), "confirmed": True}  # you just typed it
     if bundle.get("htpasswd") is not None:
         with open(HTPASSWD + ".tmp", "w") as f:
             f.write(bundle["htpasswd"])

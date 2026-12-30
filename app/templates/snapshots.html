@@ -47,7 +47,7 @@
 <section id="integrity">
   <h2>Integrity of your backup at {{ d.name }}</h2>
   {% set fc = d.full_check %}
-  <p class="muted">Every week BRO Backup reads 2% of your backup at your bro. A full check reads all of it, so it takes as long as a full restore.</p>
+  <p class="muted">Every week BRO Backup reads the next 3% of your backup at your bro, so all of it gets its turn in about 33 weeks. A full check reads all of it, so it takes as long as a full restore.</p>
   {% if fc %}
     {% if fc.ok %}<p class="ok">{{ 'Full check' if fc.full else 'Check' }} on {{ fc.at|ltime }}: no errors{% if fc.repaired %}, after a repair{% endif %}.</p>
     {% else %}

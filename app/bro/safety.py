@@ -1,6 +1,6 @@
-# version : 1.8.1
+# version : 1.16.0
 # created by : JK and CF
-# last edited : 05/12/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/safety.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -54,7 +54,11 @@ def compute(st=None):
     damaged = [d for d in dests if d.get("full_check") and not d["full_check"].get("ok")]
     item(10, not damaged, "No damage found in your backups" if not damaged else f"Damaged data at {damaged[0]['name']}",
          "Open Restore next to that bro and repair", "index")
-    item(10, bool(st["recovery"].get("key")), "Recovery code set" if st["recovery"].get("key") else "No recovery code",
+    rc = st["recovery"]
+    sure = rc.get("confirmed") is not False  # codes made before 1.16.0 do not say: they count
+    item(10, bool(rc.get("key")) and sure,
+         "No recovery code" if not rc.get("key") else "Recovery code set" if sure else "Recovery code never confirmed",
+         "Test your recovery code, or make a new one if you did not write it down" if rc.get("key") else
          "Create one: without it you cannot get anything back after a crash", "settings_page#recovery")
     keys = [d for d in dests if d.get("escrow_at")]
     item(5, bool(keys), f"Key copy at {keys[0]['name']}" if keys else "No key copy at a bro yet",
