@@ -5,7 +5,8 @@ from unittest import mock
 
 import _env  # noqa: F401
 
-from bro import backup, core, selfcheck, web
+from bro import backup, core, reports, selfcheck, web
+from test_peers import mk_receiver
 from test_security import PW, WebBase
 from test_settings_form import MAIL
 
@@ -93,6 +94,34 @@ class SelfCheck(unittest.TestCase):
         with mock.patch.object(selfcheck, "_reach", return_value=(True, "ok")):
             rows = [c for c in selfcheck.selfcheck_checks() if c["name"] == "Folders to back up"]
         self.assertEqual([c["status"] for c in rows], ["ok"])
+
+    def test_no_safety_score(self):
+        _env.reset()
+        for node in (True, False):
+            with core.mutate() as st:
+                st["settings"]["receive_only"] = node
+            with mock.patch.object(selfcheck, "_reach", return_value=(True, "ok")):
+                names = [c["name"] for c in selfcheck.selfcheck_checks()]
+            self.assertEqual("Safety score" in names, not node)
+
+    def test_weekly_report(self):
+        _env.reset()
+        user, _ = mk_receiver("Carol")
+        with core.mutate() as st:
+            st["settings"]["receive_only"] = True
+            st["destinations"] = [{"id": "d1", "name": "Bob", "mode": "online", "last_error": "old"}]
+            st["receivers"][user]["accepted"] = True
+        title, body = reports.status_report()
+        self.assertIn("all good", title)
+        self.assertTrue(body.startswith("Backup node: stores backups of 1 bro(s)"))
+        self.assertIn("backs up to you", body)
+        self.assertNotIn("Safety:", body)
+        self.assertNotIn("Bob", body)
+        with core.mutate() as st:
+            st["settings"]["receive_only"] = False
+        title, body = reports.status_report()
+        self.assertIn("1 problem", title)
+        self.assertTrue(body.startswith("Safety:"))
 
     def test_stolen_nas(self):
         sends, node = {"destinations": [{"id": "d1"}]}, {"destinations": []}

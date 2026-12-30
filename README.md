@@ -337,7 +337,8 @@ By default a backup runs until it is done. With **Settings → Stop at** you set
 
 A NAS that only keeps backups of bros, and has nothing of its own to send, is a **backup node**. Tick it in the setup (step 3), or later under **Settings, Folders**: "This NAS is a backup node". Then:
 
-- the overview no longer asks for folders, and shows no safety score and no "My backups at bros";
+- the overview no longer asks for folders, and shows no "My backups at bros";
+- there is no safety score, also not in the weekly report and the self-check: the report lists only the bros that back up to you;
 - "Invite a bro" makes codes that never ask the bro for space back, and "Got a code from a bro?" is gone, because pasting a code means backing up to him;
 - nothing is backed up from this NAS, also not to bros paired before. They stay listed until you remove them with ×.
 

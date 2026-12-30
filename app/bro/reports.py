@@ -1,6 +1,6 @@
-# version : 0.10.6
+# version : 1.15.1
 # created by : JK and CF
-# last edited : 05/11/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/reports.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -21,6 +21,7 @@ from .core import (
     notify,
     now,
     parse,
+    receive_only,
     receive_stats,
 )
 
@@ -29,8 +30,10 @@ from .core import (
 def status_report():
     """Plain-text overview of every bro, for the weekly report."""
     st = load_state()
+    node = receive_only(st["settings"])
+    dests = [] if node else st["destinations"]  # a backup node sends nothing: old bros and the score say nothing
     lines = []
-    for d in st["destinations"]:
+    for d in dests:
         rt = d.get("restore_test") or {}
         state = "PAUSED" if d.get("mode") in PAUSED_MODES else ("FAILED" if d.get("last_error") else "ok")
         lines.append(f"Backup to {d['name']}: {state}")
@@ -50,15 +53,19 @@ def status_report():
         lines.append(f"{r.get('bro_name') or r['name']} backs up to you: last data "
                      f"{local_time(stats.get('last_seen')) if stats.get('last_seen') else 'never'}, "
                      f"{human_bytes(stats.get('usage'))} of {r['quota_gib']} GiB")
-    problems = sum(1 for d in st["destinations"] if d.get("last_error") or not (d.get("restore_test") or {"ok": True}).get("ok")
+    problems = sum(1 for d in dests if d.get("last_error") or not (d.get("restore_test") or {"ok": True}).get("ok")
                    or not (d.get("full_check") or {"ok": True}).get("ok"))
     a = st.get("alarm")
     if a:
         problems += 1
         lines.insert(0, f"RANSOMWARE ALARM since {local_time(a['at'])}: {a['reasons'][0]}. Nothing is cleaned up at your "
                         "bros until you clear it on the overview.")
-    from . import safety  # late import: safety is only needed here
-    lines.insert(0, safety.report_line(st))
+    if node:
+        bros = sum(1 for r in st["receivers"].values() if r.get("accepted"))
+        lines.insert(0, f"Backup node: stores backups of {bros} bro(s)")
+    else:
+        from . import safety  # late import: safety is only needed here
+        lines.insert(0, safety.report_line(st))
     title = f"BRO Backup weekly: {'all good' if not problems else f'{problems} problem(s)'}"
     return title, "\n".join(lines) or "No bros yet."
 

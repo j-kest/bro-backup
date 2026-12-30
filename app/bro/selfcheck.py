@@ -1,6 +1,6 @@
-# version : 1.6.3
+# version : 1.6.4
 # created by : JK and CF
-# last edited : 28/12/2026
+# last edited : 30/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -370,9 +370,10 @@ def selfcheck_checks():
             add("This NAS", f"Computer {c['name']}", "ok" if c["ok"] else "warn",
                 f"last backup {local_time(c['last'])}" + (f", images of {', '.join(c['volumes'])}" if c["volumes"] else ""),
                 None if c["ok"] else "Is the computer on, and the UrBackup client running? See the UrBackup web interface.")
-    sf = safety.compute()
-    add("This NAS", "Safety score", sf["level"], f"{sf['score']}/100 ({sf['label']})",
-        "; ".join(i["fix"] for i in sf["todo"][:3]) or None)
+    if not receive_only(s):  # the score is about your own data: a backup node has none
+        sf = safety.compute()
+        add("This NAS", "Safety score", sf["level"], f"{sf['score']}/100 ({sf['label']})",
+            "; ".join(i["fix"] for i in sf["todo"][:3]) or None)
     a = alarm.active()
     if a:
         add("This NAS", "Ransomware alarm", "err", f"On since {local_time(a['at'])}: {a['reasons'][0]}",
