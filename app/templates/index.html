@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% set no_pq %}<span class="badge warn" title="The connection with this bro has no post-quantum key exchange yet. Ask him to update to 1.14.2 or newer. Your backups are encrypted before they leave, with or without it.">no post-quantum</span>{% endset %}
 <h1>{{ s.name }}</h1>
 {% if s.receive_only %}
 <p class="sub">Backup node: stores backups of {{ receivers|length }} bro(s), backs up nothing of its own</p>
@@ -21,7 +22,7 @@
   <div class="banner err">Problem with {{ problems|length }} bro(s). See below.</div>
 {% elif not dests %}
   <div class="banner warn">No bro paired yet. Create a code below or paste one.</div>
-{% elif dests|selectattr('last_ok')|list|length == dests|length %}
+{% elif dests|selectattr('last_ok')|list|length == dests|length and not new_folders %}
   <div class="banner ok">All good. Your data is safe with {{ dests|length }} bro(s).</div>
 {% endif %}
 {% if pause %}
@@ -83,6 +84,18 @@
   <div class="banner warn">Do you still have your recovery code? It is more than a year since you made or tested it. <a href="{{ url_for('settings_page') }}#recovery">Test it in Settings</a>.</div>
 {% endif %}
 
+{% if new_folders %}
+<div class="banner warn">{{ 'This new folder is in no backup' if new_folders|length == 1 else 'These new folders are in no backup' }}. Should {{ 'it' if new_folders|length == 1 else 'they' }} go to your bros?
+  {% for f in new_folders %}
+  <form method="post" action="{{ url_for('new_folder') }}" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ f.key }}">
+    <code style="overflow-wrap:anywhere">{{ f.show }}</code>
+    <button name="choice" value="include" style="padding:4px 10px">Include</button>
+    <button name="choice" value="out" class="ghost" style="padding:4px 10px">Leave out</button></form>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if s.sources and not s.receive_only %}
 <section class="safety">
   <div class="safety-head">
@@ -132,7 +145,7 @@
         {% set p = (paths[d.id].type if paths.get(d.id) else None) or (d.speed.path if d.speed else None) %}
         <br>{% if p == 'direct' %}<span class="badge ok">direct</span>{% elif p == 'lan' %}<span class="badge ok">local network</span>{% elif p == 'relay' %}<span class="badge warn">via relay</span>{% else %}<span class="badge muted">connection unknown</span>{% endif %}
         {% if d.speed and d.speed.up_bps %}<span class="muted" style="font-size:12px">↑ {{ d.speed.up_bps|mbit }}</span>{% endif %}
-        {% if d.mode != 'revoked' %}{% set bv = bro_version(d.peer_version) %}<span class="badge {{ bv.cls }}" title="{{ bv.title }}">{{ bv.text }}</span>{% endif %}
+        {% if d.mode != 'revoked' %}{% set bv = bro_version(d.peer_version) %}<span class="badge {{ bv.cls }}" title="{{ bv.title }}">{{ bv.text }}</span>{% if no_post_quantum(d.peer_version) %} {{ no_pq }}{% endif %}{% endif %}
         {% if d.id in pending %}<br><span class="warn">waiting for confirmation</span>{% endif %}</td>
       <td>
         {% if d.mode == 'revoked' %}<span class="err">Stopped by {{ d.name }}</span> · {{ d.revoked_at|ltime }}
@@ -302,7 +315,7 @@
     {% for r in receivers %}
     <tr data-search="{{ (r.name ~ ' ' ~ (r.ref or '') ~ ' ' ~ r.user)|lower }}">
       <td><strong>{{ r.name }}</strong>{% if r.ref %} <span class="muted">· {{ r.ref }}</span>{% endif %}
-        {% if r.accepted %}{% set bv = bro_version(r.version) %}<br><span class="badge {{ bv.cls }}" title="{{ bv.title }}">{{ bv.text }}</span>{% endif %}
+        {% if r.accepted %}{% set bv = bro_version(r.version) %}<br><span class="badge {{ bv.cls }}" title="{{ bv.title }}">{{ bv.text }}</span>{% if no_post_quantum(r.version) %} {{ no_pq }}{% endif %}{% endif %}
         {% if r.request %}<br><span class="warn">asks for {{ r.request.gib }} GiB more ({{ r.request.at|ltime }}){% if r.request.note %}: "{{ r.request.note }}"{% endif %}</span>
           <form class="inline" method="post" action="{{ url_for('receiver_space_answer', user=r.user, answer='grant') }}">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button style="padding:2px 8px">Grant</button></form>

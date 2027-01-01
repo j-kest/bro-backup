@@ -1,6 +1,6 @@
-# version : 1.16.0
+# version : 1.17.0
 # created by : JK and CF
-# last edited : 30/12/2026
+# last edited : 01/01/2027
 # Name : bro-backup (bro/web.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -33,6 +33,7 @@ from . import (
     lan,
     m365,
     nas,
+    newfolders,
     nextcloud,
     pair_api,
     pairing,
@@ -170,10 +171,11 @@ def csp_nonce():
 
 
 app.jinja_env.globals.update(csrf_token=csrf_token, version=VERSION, source_url=SOURCE_URL, bro_version=bro_version,
+                             no_post_quantum=peers.no_post_quantum,
                              csp_nonce=csp_nonce, timedelta=datetime.timedelta,
                              nas_dir=NAS_DIR,
                              two_step=lambda: auth.two_step_on(), page_width=lambda: _page_width(),
-                             https_link=lambda: https_link(), https_fingerprint=lambda: tls.fingerprint(),
+                             https_link=lambda: https_link(), https_fingerprints=lambda: tls.fingerprints(),
                              https_port=tls.HOST_PORT)
 
 
@@ -550,7 +552,8 @@ def index():
                            update_requested=updates.requested(), updater=updates.updater(),
                            space=space.measure(), alarm=alarm.active(), safety=safety.compute(st),
                            receivers_total=sum(r["usage"] or 0 for r in receivers), ub=urbackup.status(st),
-                           pause=backups_paused(st), lan_stale=lan.stale(st))
+                           pause=backups_paused(st), lan_stale=lan.stale(st),
+                           new_folders=newfolders.pending(st))
 
 
 @app.post("/alarm/clear")
@@ -561,6 +564,28 @@ def alarm_clear():
         return redirect(url_for("index"))
     alarm.clear()
     flash("Alarm cleared. Old versions are cleaned up again as usual from the next backup.", "ok")
+    return redirect(url_for("index"))
+
+
+@app.post("/new-folder")
+def new_folder():
+    """A new folder that goes to no bro: include it in the backups, or never ask about it again."""
+    x = next((x for x in newfolders.pending() if x["key"] == request.form.get("key", "")), None)
+    if not x:  # handled in another tab, or gone meanwhile
+        flash("That folder no longer waits for a choice.", "ok")
+    elif request.form.get("choice") == "include":
+        if newfolders.include(x["name"]):
+            st = load_state()
+            own = [d["name"] for d in st["destinations"] if d.get("sources") is not None and d.get("mode") != "revoked"]
+            flash(f"{x['show']} goes along from the next backup on." + (
+                f" Not to {', '.join(own)}: click Folders there to add it." if own else ""), "ok")
+        else:
+            flash("Every bro has a choice of folders of his own. Click Folders next to a bro and tick it there.", "err")
+    elif request.form.get("choice") == "out":
+        newfolders.leave_out(x["name"])
+        flash(f"{x['show']} stays out of your backups. Changed your mind? Tick it in Settings, Folders.", "ok")
+    else:
+        abort(400)
     return redirect(url_for("index"))
 
 
@@ -1460,7 +1485,7 @@ def _render_settings(draft=None, typed=None):
     resp = make_response(render_template(
         "settings.html", updater=updates.updater(), update_info=updates.info(), updaters=updates.UPDATERS, s=s,
         saved=st["settings"],  # what is stored: for "set" and "Remove the saved ...", not what was just typed
-        https=tls.info(), temp_disks=[f"{x['name']} ({x['model'] or x['kind']})" for x in temps.find_disks()],
+        https=tls.info(), tls_renewed=st.get("tls_renewed"), temp_disks=[f"{x['name']} ({x['model'] or x['kind']})" for x in temps.find_disks()],
         typed=typed or {}, unsaved=draft is not None, folders=nas.list_folders(), ub=urbackup.status(st),
         lan_addrs=lan.configured(s), lan_check=st.get("lan_check") or {},
         kept_unsupported=(kept.unsupported or [None])[0], old_bros=_bros_without_limit(st),

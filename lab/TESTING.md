@@ -279,6 +279,12 @@ diagnostics bundle (Logs page) of both bros and send it along.
 - [ ] **77. Test the recovery code.** Settings, System, Recovery code: type a wrong code and click *Test my recovery
   code*: "not your current recovery code". Type the right one, also in small letters without dashes: "the right
   recovery code", and the section says "tested" with the time. The key copies at bob keep their time.
+- [ ] **78. New folder.** Wait an hour after the start, then make a folder with a file in it in `lab/alice/nas/tank`
+  next to a ticked folder (tank itself not ticked). After about 25 hours: one notification, and the overview asks
+  Include or Leave out. Include: it is ticked in Settings. Leave out: gone, and no new notification.
+- [ ] **79. New certificate.** Update a NAS from 1.16.0: a notification with two new fingerprints, the browser asks
+  once more and shows one of them: in Chrome the ML-DSA-87 one, in a browser without ML-DSA the P-384 one. After
+  another restart both stay the same. With your own `own.crt` there is one fingerprint and no notification.
 
 ### Help
 

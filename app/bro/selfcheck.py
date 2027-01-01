@@ -1,6 +1,6 @@
-# version : 1.16.0
+# version : 1.17.0
 # created by : JK and CF
-# last edited : 30/12/2026
+# last edited : 31/12/2026
 # Name : bro-backup (bro/selfcheck.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -21,7 +21,7 @@ import zipfile
 
 from flask import Response, flash, jsonify, redirect, render_template, request, url_for
 
-from . import alarm, backup, dumps, escrow, kept, lan, nas, nextcloud, peers, procs, recovery, safety, scheduler, space, updates, urbackup, web
+from . import alarm, backup, dumps, escrow, kept, lan, nas, newfolders, nextcloud, peers, procs, recovery, safety, scheduler, space, updates, urbackup, web
 from .core import (
     receive_only,
     CONFIG_DIR,
@@ -109,6 +109,25 @@ def versions_row(st):
         return ("Your bros", "Versions", "warn", f"Older than yours ({VERSION}): " + ", ".join(older),
                 "Ask them to update. The speed test and the speed limit for bros need the same version on both sides.")
     return ("Your bros", "Versions", "ok", f"All on {VERSION} or newer" + (
+        f"; not known yet for {', '.join(unknown)}" if unknown else ""), None)
+
+
+def post_quantum_row(st):
+    """(area, name, status, text, fix): do all bros connect with the post-quantum key exchange? None without bros."""
+    bros = {d["name"]: d.get("peer_version") for d in st["destinations"] if d.get("mode") != "revoked"}
+    for r in st["receivers"].values():
+        if r.get("accepted"):
+            bros.setdefault(r.get("bro_name") or r["name"], r.get("peer_version"))
+    if not bros:
+        return None
+    without = sorted(f"{n} ({v})" for n, v in bros.items() if peers.no_post_quantum(v))
+    unknown = sorted(n for n, v in bros.items() if not updates.parse_version(v or ""))
+    if without:
+        return ("Your bros", "Post-quantum connection", "warn", "Not with " + ", ".join(without),
+                "Ask them to update to 1.14.2 or newer. Your backups are encrypted before they leave, with or without it.")
+    if len(unknown) == len(bros):
+        return "Your bros", "Post-quantum connection", "info", "Not known yet: their version is not known", None
+    return ("Your bros", "Post-quantum connection", "ok", "With every bro (X25519MLKEM768)" + (
         f"; not known yet for {', '.join(unknown)}" if unknown else ""), None)
 
 
@@ -217,9 +236,9 @@ def selfcheck_checks():
                 "Lower a quota on the Overview page or free up space.")
         else:
             add("This NAS", "Space for your bros", "ok", f"{total_quota} GiB promised, enough free space")
-    row = versions_row(st)
-    if row:
-        add(*row)
+    for row in (versions_row(st), post_quantum_row(st)):
+        if row:
+            add(*row)
     if st["receivers"]:
         keep = kept.days(s)
         if not keep:
@@ -263,6 +282,15 @@ def selfcheck_checks():
                 "Check the mounts, or remove these folders in Settings.")
         else:
             add("This NAS", "Folders to back up", "ok", f"{len(plan)} folder(s), all present")
+    if s["sources"] and not receive_only(s):
+        waiting, rest = [x["show"] for x in newfolders.pending(st)], newfolders.old_ones(st)
+        rest = [n for n in rest if n not in waiting]
+        if waiting:
+            add("This NAS", "New folders in no backup", "warn", ", ".join(waiting[:8]) + (
+                f" and {len(waiting) - 8} more" if len(waiting) > 8 else ""), "Choose Include or Leave out on the overview.")
+        if rest:
+            add("This NAS", "Folders in no backup", "info", ", ".join(rest[:8]) + (
+                f" and {len(rest) - 8} more" if len(rest) > 8 else "") + ". Fine if you left them out on purpose")
     for d in load_state()["destinations"]:  # bros with folders of their own choice
         if d.get("sources") is None or d.get("mode") == "revoked" or receive_only(s):
             continue

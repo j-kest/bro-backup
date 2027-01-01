@@ -22,6 +22,9 @@ except ImportError:
     create_server = None
 
 
+PQ = ssl.OPENSSL_VERSION_INFO >= (3, 5)  # the image has it; the Python of a CI runner may not (e2e.py checks the image)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -33,12 +36,13 @@ class TlsDir(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
         for name, file in (("TLS_DIR", ""), ("SELF_CERT", "self.crt"), ("SELF_KEY", "self.key"),
-                           ("OWN_CERT", "own.crt"), ("OWN_KEY", "own.key")):
+                           ("OWN_CERT", "own.crt"), ("OWN_KEY", "own.key"),
+                           ("PQ_CERT", "self-pq.crt"), ("PQ_KEY", "self-pq.key")):
             p = mock.patch.object(tls, name, os.path.join(self.dir, file) if file else self.dir)
             p.start()
             self.addCleanup(p.stop)
-        tls.state.update(running=False, error=None)
-        self.addCleanup(tls.state.update, running=False, error=None)
+        tls.state.update(running=False, error=None, pq=False)
+        self.addCleanup(tls.state.update, running=False, error=None, pq=False)
 
 
 class Certificates(TlsDir):
@@ -55,6 +59,68 @@ class Certificates(TlsDir):
                 x509.SubjectAlternativeName).value
         self.assertIn("nas.lan", san.get_values_for_type(x509.DNSName))
 
+    def old_certificate(self):
+        """A P-256 one, as versions before 1.17.0 made."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+        with mock.patch.object(ec, "SECP384R1", ec.SECP256R1):
+            tls.ensure_self_signed(["nas.lan"])
+        return tls.fingerprint()
+
+    def read(self):
+        from cryptography import x509
+        with open(tls.SELF_CERT, "rb") as f:
+            return x509.load_pem_x509_certificate(f.read())
+
+    def test_p256_is_replaced_once_with_the_same_names(self):
+        from cryptography import x509
+        old = self.old_certificate()
+        self.assertEqual(self.read().public_key().curve.name, "secp256r1")
+        self.assertTrue(tls.ensure_self_signed())
+        new = tls.fingerprint()
+        self.assertNotEqual(new, old)
+        self.assertEqual(self.read().public_key().curve.name, "secp384r1")
+        self.assertIn("nas.lan", self.read().extensions.get_extension_for_class(
+            x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName))
+        self.assertEqual(os.stat(tls.SELF_KEY).st_mode & 0o777, 0o600)
+        tls.context((tls.SELF_CERT, tls.SELF_KEY))  # certificate and key belong together
+        self.assertFalse(tls.ensure_self_signed())
+        self.assertEqual(tls.fingerprint(), new)
+
+    def test_the_new_fingerprint_is_told_not_with_your_own_certificate(self):
+        self.old_certificate()
+        for own in (False, True):
+            if own:
+                self.tearDownFiles()
+                self.old_certificate()
+                shutil.copy(tls.SELF_CERT, tls.OWN_CERT)
+                shutil.copy(tls.SELF_KEY, tls.OWN_KEY)
+                before = tls.fingerprint()
+            with mock.patch.object(tls, "notify") as n, mock.patch.object(tls.threading, "Thread", _env.SyncThread), \
+                    mock.patch.object(tls, "_serve", side_effect=RuntimeError("not in this test")):
+                try:
+                    tls.start(port=free_port(), backend_port=free_port())
+                except TypeError:  # SyncThread takes no name=: the proxy itself is not started here
+                    pass
+            self.assertEqual(n.call_count, 0 if own else 1)
+            if own:
+                self.assertEqual(tls.fingerprint(), before)
+            else:
+                self.assertEqual(len(tls.fingerprints()), 2 if PQ else 1)
+                for _kind, p in tls.fingerprints():
+                    self.assertIn(p, n.call_args.args[1])
+
+    def tearDownFiles(self):
+        for f in os.listdir(self.dir):
+            os.remove(os.path.join(self.dir, f))
+
+    def test_no_room_for_a_new_one_keeps_https_on_the_old_one(self):
+        old = self.old_certificate()
+        with mock.patch.object(tls.os, "open", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(tls, "context", side_effect=ValueError("stop here")):
+            tls.start(port=free_port(), backend_port=free_port())
+        self.assertIn("stop here", tls.state["error"])  # it got as far as using the certificate
+        self.assertEqual(tls.fingerprint(), old)
+
     def test_your_own_certificate_wins(self):
         tls.ensure_self_signed()
         shutil.copy(tls.SELF_CERT, tls.OWN_CERT)
@@ -70,6 +136,61 @@ class Certificates(TlsDir):
         self.assertIsNone(tls.start(port=free_port(), backend_port=free_port()))
         self.assertIn("https not started", tls.state["error"])
         self.assertFalse(tls.state["running"])
+
+
+@unittest.skipUnless(PQ, "needs OpenSSL 3.5")
+class PostQuantum(TlsDir):
+    def start(self):
+        """tls.start() without the proxy itself. Returns the notify mock."""
+        with mock.patch.object(tls, "notify") as n, mock.patch.object(tls, "_tell_renewed", wraps=tls._tell_renewed), \
+                mock.patch.object(tls, "_serve", side_effect=RuntimeError("not in this test")), \
+                mock.patch.object(tls.threading, "Thread", lambda target, **_kw: _env.SyncThread(target)):
+            tls.start(port=free_port(), backend_port=free_port())
+        return n
+
+    def served(self, version):
+        """The fingerprint a client gets that speaks at most this TLS version (1.2 has no ML-DSA)."""
+        port = free_port()
+        self.assertIsNotNone(tls.start(port=port, backend_port=free_port()))
+        ctx = ssl._create_unverified_context()
+        ctx.maximum_version = version
+        import hashlib
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s, ctx.wrap_socket(s) as t:
+            return hashlib.sha256(t.getpeercert(True)).hexdigest().upper()
+
+    def test_each_client_gets_the_certificate_it_knows(self):
+        self.assertEqual(self.served(ssl.TLSVersion.TLSv1_3), tls.fingerprint(tls.PQ_CERT).replace(":", ""))
+        self.assertEqual(self.served(ssl.TLSVersion.TLSv1_2), tls.fingerprint(tls.SELF_CERT).replace(":", ""))
+
+    def test_first_start_tells_nothing_and_a_restart_changes_nothing(self):
+        self.assertEqual(self.start().call_count, 0)
+        first = tls.fingerprints()
+        self.assertEqual(len(first), 2)
+        self.assertEqual(os.stat(tls.PQ_KEY).st_mode & 0o777, 0o600)
+        self.assertEqual(self.start().call_count, 0)
+        self.assertEqual(tls.fingerprints(), first)
+
+    def test_added_to_an_existing_p384_is_told(self):
+        tls.ensure_self_signed(["nas.lan"])
+        self.assertEqual(self.start().call_count, 1)
+        from cryptography import x509
+        with open(tls.PQ_CERT, "rb") as f:
+            self.assertIn("nas.lan", x509.load_pem_x509_certificate(f.read()).extensions.get_extension_for_class(
+                x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName))
+
+    def test_your_own_certificate_goes_alone(self):
+        self.start()
+        shutil.copy(tls.SELF_CERT, tls.OWN_CERT)
+        shutil.copy(tls.SELF_KEY, tls.OWN_KEY)
+        self.assertEqual(self.served(ssl.TLSVersion.TLSv1_3), tls.fingerprint(tls.OWN_CERT).replace(":", ""))
+        self.assertEqual(tls.fingerprints(), [(None, tls.fingerprint(tls.OWN_CERT))])
+
+    def test_a_damaged_one_leaves_https_on_p384(self):
+        self.start()
+        with open(tls.PQ_CERT, "w") as f:
+            f.write("half a file")
+        self.assertEqual(self.served(ssl.TLSVersion.TLSv1_3), tls.fingerprint(tls.SELF_CERT).replace(":", ""))
+        self.assertEqual(tls.fingerprints(), [(None, tls.fingerprint(tls.SELF_CERT))])
 
 
 class Headers(unittest.TestCase):
@@ -190,10 +311,12 @@ class CookieAndPages(WebBase):
         self.login()
         with mock.patch.dict(tls.state, running=True), \
                 mock.patch.object(tls, "info", return_value={"on": True, "running": True, "error": None, "port": 8443,
-                                                             "own": False, "fingerprint": "AB:CD", "until": None}):
+                                                             "own": False, "until": None,
+                                                             "fingerprints": [("post-quantum", "AB:CD"), ("P-384", "EF:01")]}):
             page = self.c.get("/settings").get_data(as_text=True)
         self.assertIn("SHA-256 fingerprint", page)
         self.assertIn("AB:CD", page)
+        self.assertIn("EF:01", page)
         self.assertIn("config/tls/own.crt", page)
 
     def test_setup_over_http_points_to_https_keeping_the_code(self):

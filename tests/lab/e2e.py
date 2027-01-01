@@ -141,6 +141,13 @@ def https_check():
         good = r.status == 200 and "bro_backup_session_https=" in cookie and "Secure" in cookie and \
             "Log in over https" not in body
         (ok if good else fail)(f"https on alice: status {r.status}, secure cookie {'Secure' in cookie}")
+        # ask the image itself: the OpenSSL of this runner may not know ML-DSA
+        code = ("import ssl,hashlib,socket;from bro import tls;c=ssl._create_unverified_context();"
+                "s=c.wrap_socket(socket.create_connection(('127.0.0.1',8443),10));"
+                "print(hashlib.sha256(s.getpeercert(True)).hexdigest().upper()=="
+                "tls.fingerprint(tls.PQ_CERT).replace(':',''))")
+        out = subprocess.run(["docker", "compose", "exec", "-T", "alice", "python", "-c", code], cwd=LAB, capture_output=True, text=True)
+        (ok if out.stdout.strip() == "True" else fail)(f"post-quantum certificate: {out.stdout.strip()} {out.stderr[-200:]}")
     except OSError as e:
         fail(f"https on alice: {e}")
 

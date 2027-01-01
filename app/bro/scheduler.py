@@ -1,6 +1,6 @@
-# version : 1.16.0
+# version : 1.17.0
 # created by : JK and CF
-# last edited : 30/12/2026
+# last edited : 31/12/2026
 # Name : bro-backup (bro/scheduler.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from . import alarm, backup, escrow, kept, lan, nas, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, temps, updates, urbackup
+from . import alarm, backup, escrow, kept, lan, nas, newfolders, stats, pairing, peers, probro, procs, receiving, recovery, reports, space, temps, updates, urbackup
 from .core import (
     receive_only,
     CODE_DAYS,
@@ -206,6 +206,7 @@ def scheduler():
                     space.check()
                     alarm.remind()
                     urbackup.check()
+                    newfolders.check()
                     m365_secret_check()
                     recovery.remind_test()
                     readonly_check()

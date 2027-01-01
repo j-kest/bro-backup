@@ -39,6 +39,26 @@ class Pages(WebBase):
         self.assertEqual(selfcheck.versions_row(core.load_state())[2], "ok")
 
 
+class PostQuantum(WebBase):
+    def test_badge_and_self_check(self):
+        self.login()
+        d = mk_dest("Bob")
+        for v, status, badge in ((None, "info", 0), ("1.14.1", "warn", 1), ("1.14.2", "ok", 0), (core.VERSION, "ok", 0)):
+            core.update_dest(d["id"], peer_version=v)
+            self.assertEqual(selfcheck.post_quantum_row(core.load_state())[2], status)
+            self.assertEqual(self.c.get("/").get_data(as_text=True).count(">no post-quantum</span>"), badge)
+        user, _ = mk_receiver("Carol")
+        with core.mutate() as st:
+            st["receivers"][user].update(peer_version="1.13.0", accepted=True)
+        row = selfcheck.post_quantum_row(core.load_state())
+        self.assertEqual(row[2], "warn")
+        self.assertIn("1.13.0", row[3])
+        self.assertIn(">no post-quantum</span>", self.c.get("/").get_data(as_text=True))
+        with core.mutate() as st:
+            st["destinations"], st["receivers"] = [], {}
+        self.assertIsNone(selfcheck.post_quantum_row(core.load_state()))
+
+
 class Fresh(unittest.TestCase):
     def setUp(self):
         import _env as e

@@ -31,6 +31,7 @@
 | `space.py` | Hourly: is the disk under the data folder filling up, and did we promise bros more than is free |
 | `reports.py` | Weekly report and alerts about bros that went silent |
 | `charts.py` | The SVG charts on the history page |
+| `newfolders.py` | Hourly: is there a new folder on the NAS that goes to no bro? One notification, then Include or Leave out |
 | `nas.py` | Folders on the NAS, the external disk for seeds, importing a seed |
 | `recovery.py` | Recovery code, encrypted key copies at bros, recovering after a crash |
 | `scheduler.py` | The loop that starts everything on time |

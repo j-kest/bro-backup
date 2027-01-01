@@ -1,6 +1,6 @@
-# version : 1.5.1
+# version : 1.17.0
 # created by : JK and CF
-# last edited : 20/12/2026
+# last edited : 31/12/2026
 # Name : bro-backup (bro/nas.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -115,14 +115,19 @@ def sub_datasets(path):
 MAX_CHILDREN = 500
 
 
-def _visible_subdirs(path):
+def is_visible(path):
+    """Does the folder picker show this folder? Not hidden or system folders, nor our own data."""
+    name = os.path.basename(path)
+    return not name.startswith((".", "@", "#")) and name not in SKIP_DIRS \
+        and not same_dir(path, DATA_DIR) and not same_dir(path, SEED_MOUNT)  # @eaDir, #recycle: Synology
+
+
+def visible_subdirs(path):
     try:
         items = [e for e in os.scandir(path) if e.is_dir(follow_symlinks=False)]
     except OSError:
         return []
-    return [e for e in sorted(items, key=lambda x: x.name.lower())
-            if not e.name.startswith((".", "@", "#")) and e.name not in SKIP_DIRS  # @eaDir, #recycle: Synology
-            and not same_dir(e.path, DATA_DIR) and not same_dir(e.path, SEED_MOUNT)]
+    return [e for e in sorted(items, key=lambda x: x.name.lower()) if is_visible(e.path)]
 
 
 def inside_nas(path):
@@ -139,8 +144,8 @@ def children(path):
     if not real:
         return None
     out = []
-    for e in _visible_subdirs(path)[:MAX_CHILDREN]:
-        out.append({"path": e.path, "label": e.name, "has_sub": bool(_visible_subdirs(e.path)[:1])})
+    for e in visible_subdirs(path)[:MAX_CHILDREN]:
+        out.append({"path": e.path, "label": e.name, "has_sub": bool(visible_subdirs(e.path)[:1])})
     return out
 
 
@@ -246,7 +251,7 @@ def list_folders():
     if not os.path.isdir(NAS_DIR):
         return out
 
-    subdirs = _visible_subdirs
+    subdirs = visible_subdirs
     for e in subdirs(NAS_DIR):
         out.append({"path": e.path, "label": e.name, "depth": 1})
         for s in subdirs(e.path):

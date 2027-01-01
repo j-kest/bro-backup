@@ -124,7 +124,9 @@ Open `https://<ip-of-your-nas>:8443` (or `http://<ip-of-your-nas>:8484`, see [HT
 
 The page is served twice: over https on port 8443 and over plain http on port 8484. Use https: over http your password goes over your network as plain text.
 
-- **The first time**, your browser warns that it does not know the certificate. That is expected: the app made it itself on its first start. Before you accept it, compare its SHA-256 fingerprint with the one the app shows on the login page, under **Settings, System, HTTPS**, and in its log at every start.
+- **The first time**, your browser warns that it does not know the certificate. That is expected: the app made it itself on its first start. Before you accept it, compare its SHA-256 fingerprint with the ones the app shows on the login page, under **Settings, System, HTTPS**, and in its log at every start.
+- **After the update to 1.17.0** your browser asks once more: the app replaces its P-256 certificate by a P-384 one, which is not on the list of [standards to replace](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4687735/usg-follow-up-joint-statement-on-post-quantum-cryptography/) of the NSA and others. You get a notification with the new fingerprints. P-521 is not possible: Chrome and Edge refuse it.
+- **Two certificates, two fingerprints**: next to P-384 the app has a post-quantum certificate (ML-DSA-87). A browser that supports it gets that one (tested with Chromium 159), every other browser gets P-384. The fingerprint your browser shows has to be one of the two. If a browser learns ML-DSA in a later version, it asks once more.
 - **Your own certificate**: put it as `config/tls/own.crt` and its key as `config/tls/own.key` in the app's data folder (for example a certificate exported from TrueNAS or DSM for a name on your network) and restart the app. Then the browser does not warn, as long as you open the page with the name in the certificate.
 - **Behind a reverse proxy** you already have (DSM's own reverse proxy, Nginx Proxy Manager, Traefik): let it forward to port 8484 or 8443 of the app as usual.
 - **Updating from an older version**: add `- "8443:8443"` under `ports:` in your compose file (TrueNAS: run the installer again, it does that for you). If 8443 is taken on your NAS, map another port, for example `- "9443:8443"`, and set `HTTPS_HOST_PORT: "9443"` under `environment:` so the links in the app use it. `HTTPS_PORT: "0"` turns https off.
@@ -228,6 +230,12 @@ The measurement counts what restic will read: it leaves out what the backup leav
 ## Choosing folders
 
 Settings shows the first two levels of your NAS. Click ▸ next to a folder to open it and tick folders deeper down; a ticked folder includes everything below it. Folders you chose deeper down open by themselves when you come back to Settings. Next to every folder is how much it holds, and under the list the total of what you ticked: the NAS measures it in the background, so on a big pool the first sizes take a while. Folders and files a backup skips are not counted: the bro-backup data folder, and everything your exclusions leave out, such as `#snapshot` and `#recycle` on a Synology.
+
+**A new folder that goes to no bro.** A dataset or share you make later is in no backup until you tick it. So BRO Backup looks every hour, at folder names only. When a new folder has something in it and still goes to no bro after 24 hours, you get one notification, and the overview asks **Include** or **Leave out**. After **Leave out** you hear nothing more about that folder or what is in it.
+
+- It looks at the top level under `/nas`, and next to every folder you ticked. In a pool or share where you ticked nothing, only a new dataset counts.
+- Folders that were there before the update, or when you changed your choice of folders, give no notification. The self-check lists what goes to no bro under **Folders in no backup**.
+- A folder that goes to one bro and not to another gives no notification either.
 
 Each bro can get the folders in Settings (the default) or a choice of his own: click **Folders** next to him on the overview. For example everything to one bro, and only photos and documents to a bro who gave you less space. Leaving a folder out needs your password and sends a notification; what that bro already has of it stays there and can still be restored.
 
@@ -484,7 +492,7 @@ Binaries are pinned by version and SHA256 in the Dockerfile.
 ## Security
 
 - **Data**: encrypted client-side by restic. Your bro only sees encrypted blocks.
-- **Transport**: QUIC with endpoint keys (iroh). Since 1.14.2 the key exchange is post-quantum hybrid (X25519MLKEM768) when both bros run 1.14.2 or newer, else X25519. When the connection falls back to a relay, it only forwards encrypted packets.
+- **Transport**: QUIC with endpoint keys (iroh). Since 1.14.2 the key exchange is post-quantum hybrid (X25519MLKEM768) when both bros run 1.14.2 or newer, else X25519: then the overview and the self-check show **no post-quantum** next to that bro. This goes by the version he reports. The identity of a bro is still an Ed25519 key, because iroh has nothing else yet. When the connection falls back to a relay, it only forwards encrypted packets.
 - **Pairing codes**: single use. The password inside the code is rotated after pairing, and it opens nothing until the bro has used the code: no rest-server login and no pairing API calls.
 - **Key copies at your bros**: AES-256-GCM with a key derived from your recovery code (scrypt, 160 bits of entropy). Fetching one requires a help code your bro creates. He keeps a replaced one for 7 days, see [Old key copies are kept for a week too](#old-key-copies-are-kept-for-a-week-too). Whoever has both an old recovery code and such an old copy from his NAS can still open it in that time.
 - **Web UI**: password (scrypt), optional two-step login with an authenticator app (TOTP), CSRF token, LAN only (port 8484). The session cookie only carries a random id: logins live inside the app, so logging out ends a login for real, changing the password or turning on two-step login logs out your other devices, and a restart of the app logs everybody out. After 5 wrong logins from one address it is blocked for 15 minutes and you get a notification. You are logged out after 60 minutes without activity and always after 12 hours. Security headers stop the page from being framed by other sites. The pairing API and rest-server only listen on 127.0.0.1 inside the container.

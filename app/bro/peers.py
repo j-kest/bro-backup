@@ -1,6 +1,6 @@
-# version : 1.3.0
+# version : 1.17.0
 # created by : JK and CF
-# last edited : 28/12/2026
+# last edited : 31/12/2026
 # Name : bro-backup (bro/peers.py)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 the BRO Backup authors
@@ -30,7 +30,7 @@ import secrets
 import shutil
 import threading
 
-from . import escrow, kept, lan, procs, receiving
+from . import escrow, kept, lan, procs, receiving, updates
 from .core import (
     version_or_none,
     clean_name,
@@ -132,6 +132,16 @@ def ticket_addrs(ticket):
 def same_identity(old, new):
     a, b = ticket_id(old), ticket_id(new)
     return bool(a) and a == b
+
+
+PQ_SINCE = (1, 14, 2)  # the first version whose dumbpipe does the post-quantum key exchange (X25519MLKEM768)
+
+
+def no_post_quantum(version):
+    """Does a bro on this version connect without it? Goes by the version he reports: dumbpipe does not say what
+    the two sides agreed on. Not known yet: no."""
+    v = updates.parse_version(version or "")
+    return bool(v and v < PQ_SINCE)
 
 
 def current_tickets():
